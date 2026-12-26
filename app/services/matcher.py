@@ -77,6 +77,8 @@ def compute_savings(
     else:
         # amount_off: e.g. "$10.00 off" in Monthly Coupon Book
         discount_amount = _to_dec(obs["discount_amount"])
+        if unit_paid > 0 and discount_amount >= unit_paid:
+            return 0.0, 0.0, _round_cents(Decimal("0"))
         savings_per_unit = discount_amount - inst_applied
         est_sale_price = _round_cents(max(Decimal("0"), unit_paid - discount_amount))
 

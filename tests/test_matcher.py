@@ -131,3 +131,58 @@ def test_upcoming_warehouse_scoping_and_expiration(tmp_path: Path):
         recompute_adjustments(conn, date(2027, 1, 15), min_savings_amount=0.01, now_iso=now)
         assert list_adjustments(conn, ["upcoming"], date(2027, 1, 15)) == []
         assert len(list_adjustments(conn, ["expired"], date(2027, 1, 15), False)) == 1
+
+
+def test_amount_off_cannot_exceed_item_price(tmp_path: Path):
+    cfg = _make_settings(tmp_path)
+    init_db(cfg)
+    today = date(2026, 12, 26)
+    now = "2026-12-26T06:00:00-07:00"
+
+    with get_conn(cfg.db_path) as conn:
+        create_receipt(
+            conn,
+            ReceiptCreateRequest(
+                purchase_date="2026-12-05",
+                warehouse_id=1,
+                items=[
+                    ReceiptItemInput(
+                        item_number="1660437",
+                        clean_name="Folgers 43.5",
+                        qty=1,
+                        unit_price_paid=13.99,
+                    ),
+                ],
+            ),
+            window_days=30,
+            retention_days=45,
+            today=today,
+            now_iso=now,
+        )
+        upsert_price_observation(
+            conn,
+            DealCreateRequest(
+                item_number="1660437",
+                promo_type="amount_off",
+                discount_amount=450.00,
+                promo_start="2026-12-21",
+                promo_end="2027-01-18",
+            ),
+            now,
+        )
+        upsert_price_observation(
+            conn,
+            DealCreateRequest(
+                item_number="1660437",
+                promo_type="amount_off",
+                discount_amount=4.50,
+                promo_start="2026-12-21",
+                promo_end="2027-01-18",
+            ),
+            now,
+        )
+        recompute_adjustments(conn, today, min_savings_amount=0.01, now_iso=now)
+        eligible = list_adjustments(conn, ["eligible"], today)
+        assert len(eligible) == 1
+        assert eligible[0]["discount_amount"] == 4.50
+        assert eligible[0]["total_savings"] == 4.50
