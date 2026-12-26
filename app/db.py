@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS coupon_pages (
     source TEXT NOT NULL DEFAULT 'coupon_book',
     ocr_text TEXT NOT NULL DEFAULT '',
     deals_extracted INTEGER NOT NULL DEFAULT 0,
+    parser_version INTEGER NOT NULL DEFAULT 1,
     scanned_at TEXT NOT NULL
 );
 
@@ -181,6 +182,10 @@ def init_db(settings: Settings) -> Path:
         adj_cols = {r[1] for r in conn.execute("PRAGMA table_info(adjustments)").fetchall()}
         if "match_type" not in adj_cols:
             conn.execute("ALTER TABLE adjustments ADD COLUMN match_type TEXT NOT NULL DEFAULT 'exact'")
+
+        cp_cols = {r[1] for r in conn.execute("PRAGMA table_info(coupon_pages)").fetchall()}
+        if "parser_version" not in cp_cols:
+            conn.execute("ALTER TABLE coupon_pages ADD COLUMN parser_version INTEGER NOT NULL DEFAULT 1")
 
         now = settings.now_iso()
         conn.execute(
