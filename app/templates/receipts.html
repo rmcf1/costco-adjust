@@ -146,6 +146,43 @@
   </div>
 </section>
 
+<section id="edit-item-section" class="panel mt-md" hidden>
+  <div class="section-head">
+    <h2>Edit Receipt Item</h2>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="close-edit-item">Cancel</button>
+  </div>
+  <form id="edit-item-form">
+    <input type="hidden" id="edit-item-id" value="" />
+    <div class="grid-3">
+      <label class="field">
+        <span>Item #</span>
+        <input type="text" id="edit-item-num" required />
+      </label>
+      <label class="field">
+        <span>Description</span>
+        <input type="text" id="edit-item-name" required />
+      </label>
+      <label class="field">
+        <span>Qty</span>
+        <input type="number" step="any" min="0.01" id="edit-item-qty" required />
+      </label>
+    </div>
+    <div class="grid-2 mt-sm">
+      <label class="field">
+        <span>Unit Price Paid ($)</span>
+        <input type="number" step="0.01" min="0" id="edit-item-price" required />
+      </label>
+      <label class="field">
+        <span>Instant Off / Unit ($)</span>
+        <input type="number" step="0.01" min="0" id="edit-item-disc" required />
+      </label>
+    </div>
+    <div class="form-row mt-md">
+      <button type="submit" class="btn btn-success">Save Changes & Re-check Deals</button>
+    </div>
+  </form>
+</section>
+
 <section class="mt-lg">
   <div class="section-head">
     <h2>Saved Receipts ({{ receipts|length }})</h2>
@@ -172,7 +209,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Item #</th><th>Description</th><th>Qty</th><th>Paid</th><th>Instant Off</th><th>Net</th></tr>
+                <tr><th>Item #</th><th>Description</th><th>Qty</th><th>Paid</th><th>Instant Off</th><th>Net</th><th></th></tr>
               </thead>
               <tbody>
                 {% for it in r['items'] %}
@@ -183,6 +220,20 @@
                   <td>${{ "%.2f"|format(it.unit_price_paid) }}</td>
                   <td>{% if it.instant_savings_applied > 0 %}-${{ "%.2f"|format(it.instant_savings_applied) }}{% else %}—{% endif %}</td>
                   <td><strong>${{ "%.2f"|format(it.net_unit_price) }}</strong></td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      data-action="edit-receipt-item"
+                      data-id="{{ it.id }}"
+                      data-item="{{ it.item_number }}"
+                      data-name="{{ it.clean_name }}"
+                      data-qty="{{ it.qty }}"
+                      data-price="{{ '%.2f'|format(it.unit_price_paid) }}"
+                      data-disc="{{ '%.2f'|format(it.instant_savings_applied) }}"
+                      title="Edit item"
+                    >Edit</button>
+                  </td>
                 </tr>
                 {% endfor %}
               </tbody>

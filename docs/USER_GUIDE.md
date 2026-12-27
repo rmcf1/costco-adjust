@@ -1,6 +1,6 @@
 # Costco Adjust — User Guide & Instruction Manual
 
-**Version:** `0.3.6` · **Last updated:** `2026-12-26`
+**Version:** `0.3.7` · **Last updated:** `2026-12-26`
 
 > This is a **living document**. Anytime a feature, screen, setting, or limit is added, changed, or removed, this guide and its Change Log are updated in the same change. You can also read it anytime inside the app at **`/guide`**.
 
@@ -111,8 +111,10 @@ Manual entry and **Bulk Import (Text or CSV)** remain available as optional back
   - `-1` — Keep forever.
   - Unreferenced preview uploads left behind after cancelling are automatically cleaned up after 24 hours.
 - **Authentication:** Optional. On a trusted home LAN it runs with zero login friction. Before exposing the app outside your home network (or beyond a VPN/Tailscale), set `APP_PASSWORD` and/or `API_KEY` in `.env`.
+- **Using it away from home (Tailscale, no DDNS needed):** Avoid router port forwarding and DDNS. Install the free **Tailscale** app on the host running Costco Adjust and on your phone or iPad, sign in to the same account, and open `http://<host-tailscale-name>:8088` (or use `tailscale serve` for tailnet-only HTTPS). Everything stays encrypted and private to your own devices.
 - **No Costco credentials stored:** Your Costco username and password are never entered or saved in the app.
-- **CSV Export:** Open **History → Export CSV** for a spreadsheet backup (protected against spreadsheet formula injection).
+- **Database & CSV Backup:** Use **Settings > Download Database Backup** (`GET /api/backup/db`) for a safe live SQLite snapshot of your receipts, deals, history, and settings (excludes raw images in `data/uploads/`). Use **History → Export CSV** for a spreadsheet export (protected against spreadsheet formula injection).
+- **Editing saved entries:** Spot a typo on a saved receipt item or deal? Tap **Edit** on `/receipts` or `/deals` to fix it in place; subtotals and adjustment matches update automatically.
 
 ---
 
@@ -172,7 +174,7 @@ Or manually:
 docker compose pull --ignore-pull-failures
 docker compose up -d --build
 ```
-*(If you downloaded the ZIP without `git`, unzip the newest release over your folder while keeping your `data/` folder, then run `docker compose up -d --build`. Prebuilt images are also published on release tags at `ghcr.io/rmcf1/costco-adjust:latest`.)*
+*(If you downloaded the ZIP without `git`, unzip the newest release over your folder while keeping your `data/` folder, then run `docker compose up -d --build`. For faster prebuilt updates without building locally, run `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`.)*
 
 ### Docker Desktop (Windows)
 Double-click **`update-docker.bat`** inside the project folder (or run `docker compose up -d --build` in Command Prompt).
@@ -189,6 +191,12 @@ If you specifically want Docker containers to update automatically, you can opt 
 ---
 
 ## 9. Change Log
+
+### `0.3.7` — 2026-12-26
+- **One-click database backup:** Added `GET /api/backup/db` (online WAL-safe SQLite snapshot, auth-protected when `APP_PASSWORD` or `API_KEY` is set) and a **Download Database Backup** button under **Settings**.
+- **Inline editing for saved receipt items & deals:** Added `PUT /api/receipt-items/{id}` and `PUT /api/deals/{id}` plus **Edit** buttons on `/receipts` and `/deals`. Subtotals and adjustment matches recompute automatically after saving edits.
+- **Proper iPhone, iPad & Android app icons:** Added `icon-180.png` (opaque iOS `apple-touch-icon`), `icon-192.png`, and `icon-512.png`, plus Apple web-app metadata and updated `manifest.json`.
+- **Remote access docs, `SECURITY.md`, & fast GHCR compose:** Added beginner-friendly Tailscale guidance (no DDNS or port forwarding) in `README.md` and `/guide`, added `SECURITY.md`, added the deferred return-receipt safety guardrail to `AGENTS.md`, and added `docker-compose.ghcr.yml` for fast prebuilt-image updates.
 
 ### `0.3.6` — 2026-12-26
 - **Multi-offer Coupon Book box & `$X.XX OFF` cross-check fixes:** Extended Tier 1 OCR price cross-checks to inspect card-level `$X.XX OFF` lines (fixing multi-offer boxes like `SAVE $250...` with `$2.50 OFF` down to `$2.50`), trimmed trailing low-baseline dots (`...`) during pixel-height superscript analysis, flagged multi-offer boxes containing two or more distinct `$X[.XX] OFF` sub-offers with a verify-exact-discount note, and bumped `COUPON_OCR_PARSER_VERSION` to `3` so cached pages auto re-scan once.

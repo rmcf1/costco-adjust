@@ -8,7 +8,10 @@ import csv
 import hashlib
 import io
 import json
+import os
 import secrets
+import sqlite3
+import tempfile
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +21,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Uploa
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.background import BackgroundTask
 
 from app import __version__
 from app.config import Settings, get_settings
@@ -26,8 +30,10 @@ from app.models import (
     AdjustmentActionRequest,
     DealCreateRequest,
     DealImportTextRequest,
+    DealUpdateRequest,
     PasteTextRequest,
     ReceiptCreateRequest,
+    ReceiptItemUpdateRequest,
     SettingsUpdateRequest,
     WarehouseCreateRequest,
 )
@@ -49,6 +55,8 @@ from app.repositories import (
     save_prefs,
     set_primary_warehouse,
     update_adjustment_status,
+    update_price_observation,
+    update_receipt_item,
     upsert_price_observation,
 )
 from app.services.guide import load_user_guide_html
@@ -870,6 +878,80 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         if stored:
             remove_uploaded_file(settings.uploads_dir, stored)
         return {"deleted": True}
+
+    @app.put("/api/receipt-items/{item_id}", dependencies=[Depends(require_auth)])
+    def api_update_receipt_item(
+        item_id: int,
+        payload: ReceiptItemUpdateRequest,
+        request: Request,
+    ):
+        settings: Settings = request.app.state.settings
+        today = settings.today()
+        now_iso = settings.now_iso()
+        with get_conn(settings.db_path) as conn:
+            updated = update_receipt_item(conn, item_id, payload)
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Receipt item not found.")
+            prefs = get_prefs(conn, settings)
+            match_stats = recompute_adjustments(
+                conn, today, float(prefs["min_savings_amount"]), now_iso
+            )
+            push_summary_webhook(conn, settings)
+        return {"item": updated, "matcher": match_stats}
+
+    @app.put("/api/deals/{observation_id}", dependencies=[Depends(require_auth)])
+    def api_update_deal(
+        observation_id: int,
+        payload: DealUpdateRequest,
+        request: Request,
+    ):
+        settings: Settings = request.app.state.settings
+        today = settings.today()
+        now_iso = settings.now_iso()
+        with get_conn(settings.db_path) as conn:
+            try:
+                updated = update_price_observation(conn, observation_id, payload, now_iso)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Deal not found.")
+            prefs = get_prefs(conn, settings)
+            match_stats = recompute_adjustments(
+                conn, today, float(prefs["min_savings_amount"]), now_iso
+            )
+            push_summary_webhook(conn, settings)
+        return {"deal": updated, "matcher": match_stats}
+
+    @app.get("/api/backup/db", dependencies=[Depends(require_auth)])
+    def api_backup_db(request: Request):
+        """Stream a consistent online SQLite backup snapshot of the database."""
+        settings: Settings = request.app.state.settings
+        today_str = settings.today().isoformat()
+        fd, tmp_path = tempfile.mkstemp(prefix="costco-adjust-backup-", suffix=".db")
+        os.close(fd)
+        try:
+            with sqlite3.connect(str(settings.db_path), timeout=15) as src_conn:
+                with sqlite3.connect(tmp_path) as dst_conn:
+                    src_conn.backup(dst_conn)
+        except Exception as exc:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise HTTPException(status_code=500, detail=f"Backup failed: {exc}")
+
+        def _cleanup(path: str) -> None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        return FileResponse(
+            tmp_path,
+            media_type="application/octet-stream",
+            filename=f"costco-adjust-backup-{today_str}.db",
+            background=BackgroundTask(_cleanup, tmp_path),
+        )
 
     # ------------------------------------------------------------------
     # Deals / Promo Observations API

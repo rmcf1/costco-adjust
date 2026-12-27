@@ -475,6 +475,124 @@ def list_price_observations(
     return _dict_rows(rows)
 
 
+def update_receipt_item(
+    conn: sqlite3.Connection, item_id: int, payload: Any
+) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT id, receipt_id FROM receipt_items WHERE id = ?", (item_id,)
+    ).fetchone()
+    if not row:
+        return None
+    receipt_id = int(row["receipt_id"])
+    item_num = normalize_item_number(payload.item_number)
+    clean_name = payload.clean_name.strip()
+    qty = float(payload.qty)
+    unit_paid = round(float(payload.unit_price_paid), 2)
+    inst_saved = round(float(payload.instant_savings_applied), 2)
+    net_unit = round(max(0.0, unit_paid - inst_saved), 2)
+    line_total = round(net_unit * qty, 2)
+
+    conn.execute(
+        """
+        UPDATE receipt_items
+        SET item_number = ?,
+            clean_name = ?,
+            raw_description = CASE WHEN raw_description = '' THEN ? ELSE raw_description END,
+            qty = ?,
+            unit_price_paid = ?,
+            instant_savings_applied = ?,
+            net_unit_price = ?,
+            line_total = ?
+        WHERE id = ?
+        """,
+        (item_num, clean_name, clean_name, qty, unit_paid, inst_saved, net_unit, line_total, item_id),
+    )
+
+    # Recompute parent receipt subtotal from updated line items
+    new_sub = conn.execute(
+        "SELECT COALESCE(SUM(net_unit_price * qty), 0.0) FROM receipt_items WHERE receipt_id = ?",
+        (receipt_id,),
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE receipts SET subtotal = ? WHERE id = ?",
+        (round(float(new_sub), 2), receipt_id),
+    )
+
+    updated = conn.execute(
+        "SELECT * FROM receipt_items WHERE id = ?", (item_id,)
+    ).fetchone()
+    return dict(updated) if updated else None
+
+
+def update_price_observation(
+    conn: sqlite3.Connection, observation_id: int, payload: Any, now_iso: str
+) -> dict[str, Any] | None:
+    if payload.promo_type == "fixed_price" and payload.promo_price is None:
+        raise ValueError("promo_price is required when promo_type is 'fixed_price'.")
+    if payload.promo_type == "amount_off" and payload.discount_amount is None:
+        raise ValueError("discount_amount is required when promo_type is 'amount_off'.")
+
+    existing = conn.execute(
+        "SELECT * FROM price_observations WHERE id = ?", (observation_id,)
+    ).fetchone()
+    if not existing:
+        return None
+
+    promo_price = None if payload.promo_type != "fixed_price" else round(float(payload.promo_price), 2)
+    discount_amount = None if payload.promo_type != "amount_off" else round(float(payload.discount_amount), 2)
+    new_key = make_deal_dedup_key(
+        existing["item_number"],
+        existing["source"],
+        payload.warehouse_code,
+        payload.promo_type,
+        payload.promo_start,
+        payload.promo_end,
+        promo_price,
+        discount_amount,
+        match_keywords=existing["match_keywords"] or "",
+    )
+    # Keep existing dedup_key if another row already owns the computed key
+    collision = conn.execute(
+        "SELECT id FROM price_observations WHERE dedup_key = ? AND id != ?",
+        (new_key, observation_id),
+    ).fetchone()
+    final_key = existing["dedup_key"] if collision else new_key
+
+    conn.execute(
+        """
+        UPDATE price_observations
+        SET item_name = ?,
+            warehouse_code = ?,
+            promo_type = ?,
+            promo_price = ?,
+            discount_amount = ?,
+            promo_start = ?,
+            promo_end = ?,
+            quantity_limit = ?,
+            dedup_key = ?,
+            fetched_at = ?
+        WHERE id = ?
+        """,
+        (
+            payload.item_name.strip()[:200],
+            payload.warehouse_code,
+            payload.promo_type,
+            promo_price,
+            discount_amount,
+            payload.promo_start,
+            payload.promo_end,
+            payload.quantity_limit,
+            final_key,
+            now_iso,
+            observation_id,
+        ),
+    )
+    updated = conn.execute(
+        "SELECT * FROM price_observations WHERE id = ?", (observation_id,)
+    ).fetchone()
+    return dict(updated) if updated else None
+
+
 def delete_price_observation(conn: sqlite3.Connection, observation_id: int) -> bool:
     cur = conn.execute("DELETE FROM price_observations WHERE id = ?", (observation_id,))
     return cur.rowcount > 0

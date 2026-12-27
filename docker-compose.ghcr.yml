@@ -1,0 +1,17 @@
+# Fast prebuilt image setup using GitHub Container Registry (GHCR).
+# Usage: docker compose -f docker-compose.ghcr.yml up -d
+# Update: docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d
+services:
+  costco-adjust:
+    image: ghcr.io/rmcf1/costco-adjust:latest
+    container_name: costco-adjust
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - DATA_DIR=/data
+    volumes:
+      - ./data:/data

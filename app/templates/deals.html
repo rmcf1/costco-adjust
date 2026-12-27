@@ -115,6 +115,61 @@
   </section>
 </div>
 
+<section id="edit-deal-section" class="panel mt-md" hidden>
+  <div class="section-head">
+    <h2>Edit Deal (<span id="edit-deal-item-label"></span>)</h2>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="close-edit-deal">Cancel</button>
+  </div>
+  <form id="edit-deal-form">
+    <input type="hidden" id="edit-deal-id" value="" />
+    <div class="grid-2">
+      <label class="field">
+        <span>Item Name</span>
+        <input type="text" id="edit-deal-name" />
+      </label>
+      <label class="field">
+        <span>Warehouse</span>
+        <select id="edit-deal-warehouse">
+          <option value="">All (Nationwide)</option>
+          {% for wh in warehouses %}
+          <option value="{{ wh.code }}">#{{ wh.code }} {{ wh.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="grid-3 mt-sm">
+      <label class="field">
+        <span>Promo Type</span>
+        <select id="edit-deal-promo-type">
+          <option value="amount_off">$ Off (Instant Savings)</option>
+          <option value="fixed_price">Fixed Sale Price</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Amount ($)</span>
+        <input type="number" step="0.01" min="0.01" id="edit-deal-amount" required />
+      </label>
+      <label class="field">
+        <span>Qty Limit (optional)</span>
+        <input type="number" min="1" max="500" id="edit-deal-limit" placeholder="e.g. 3" />
+      </label>
+    </div>
+    <div class="grid-2 mt-sm">
+      <label class="field">
+        <span>Start Date</span>
+        <input type="date" id="edit-deal-start" required />
+      </label>
+      <label class="field">
+        <span>End Date (optional)</span>
+        <input type="date" id="edit-deal-end" />
+      </label>
+    </div>
+    <div class="form-row mt-md">
+      <button type="submit" class="btn btn-success">Save Deal & Re-check Matches</button>
+    </div>
+  </form>
+</section>
+
 <section class="panel mt-md">
   <div class="section-head">
     <h2>Tracked Deals (<span id="deals-visible-count">{{ deals|length }}</span> / {{ deals|length }})</h2>
@@ -162,7 +217,26 @@
             <td class="small">{{ d.promo_start }}{% if d.promo_end %} → {{ d.promo_end }}{% endif %}</td>
             <td class="small">{% if d.warehouse_code %}#{{ d.warehouse_code }}{% else %}Nationwide{% endif %}</td>
             <td><span class="source-tag">{{ d.source.replace('_', ' ') }}</span></td>
-            <td><button type="button" class="btn btn-danger-ghost btn-sm" data-action="delete-deal" data-id="{{ d.id }}">×</button></td>
+            <td>
+              <div class="form-row">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-action="edit-deal"
+                  data-id="{{ d.id }}"
+                  data-item="{{ d.item_number }}"
+                  data-name="{{ d.item_name or '' }}"
+                  data-promo-type="{{ d.promo_type }}"
+                  data-amount="{{ '%.2f'|format((d.promo_price if d.promo_type == 'fixed_price' else d.discount_amount) or 0) }}"
+                  data-start="{{ d.promo_start }}"
+                  data-end="{{ d.promo_end or '' }}"
+                  data-warehouse="{{ d.warehouse_code or '' }}"
+                  data-limit="{{ d.quantity_limit or '' }}"
+                  title="Edit deal"
+                >Edit</button>
+                <button type="button" class="btn btn-danger-ghost btn-sm" data-action="delete-deal" data-id="{{ d.id }}">×</button>
+              </div>
+            </td>
           </tr>
           {% endfor %}
         </tbody>

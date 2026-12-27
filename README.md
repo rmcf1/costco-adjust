@@ -132,7 +132,25 @@ cp .env.example .env   # optional; defaults work without a .env file
 docker compose up -d --build
 ```
 
-Open **`http://localhost:8088`** (or `http://<your-server-ip>:8088` from your phone).
+For faster starts and updates using the prebuilt image (no local Tesseract build required):
+
+```bash
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+Open **`http://localhost:8088`** (or `http://<your-server-ip>:8088` from your phone or iPad).
+
+#### Using It at the Returns Desk (Away From Home, No DDNS Needed)
+
+Please do **not** open router ports or set up DDNS for this app. The safest, easiest, free way to use Costco Adjust on your phone inside Costco is **Tailscale**:
+
+1. Install the free **Tailscale** app on the PC running Costco Adjust and on your phone (or iPad).
+2. Sign in to the same free account on both devices.
+3. Turn Tailscale on when you leave home and open `http://<your-pc-tailscale-name>:8088` in your browser (or use `tailscale serve` for tailnet-only HTTPS).
+4. Tap **Share > Add to Home Screen** (Safari) or **Install app** (Chrome) for a proper Home Screen icon.
+
+Everything stays encrypted and private to your own devices with zero router changes.
 
 #### Local Python with `uv` (No Docker required)
 
@@ -156,6 +174,7 @@ uv pip install -r requirements.txt
 * **All data stays local** in `data/costco_adjust.db` and `data/uploads/` (both excluded by `.gitignore`).
 * Optional **HTTP Basic Auth (`APP_PASSWORD`)** and **Bearer / `X-API-Key` (`API_KEY`)**. Turn these on before exposing the app outside your home network or VPN/Tailscale.
 * Strict upload allowlist (`.png`, `.jpg`, `.jpeg`, `.webp`, `.pdf`, `.txt`, `.json`), 15 MB limit, Pillow image verification, randomized filenames, path-traversal protection, strict CSP (no inline scripts or handlers), parameterized SQL queries, and CSV formula-injection neutralization.
+* See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 
 ---
 

@@ -143,6 +143,14 @@
 </section>
 
 <section class="panel mt-md">
+  <h2>Backup</h2>
+  <p class="muted small">Download a safe snapshot of your receipts, deals, history, and settings before updating or moving computers. Raw receipt photos inside <code>data/uploads/</code> are not included.</p>
+  <div class="form-row mt-sm">
+    <a href="/api/backup/db" class="btn btn-ghost btn-sm">Download Database Backup</a>
+  </div>
+</section>
+
+<section class="panel mt-md">
   <h2>System & OCR Status</h2>
   <div class="kv-grid">
     <div><span class="muted">Local Tesseract OCR:</span> <strong>{{ 'Available' if ocr.tesseract_available else 'Not installed (use Docker or Paste Text)' }}</strong></div>

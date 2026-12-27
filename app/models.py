@@ -108,6 +108,41 @@ class WarehouseCreateRequest(BaseModel):
         return v.strip().lstrip("#")
 
 
+class ReceiptItemUpdateRequest(BaseModel):
+    item_number: str = Field(..., min_length=1, max_length=20)
+    clean_name: str = Field(default="", max_length=240)
+    qty: float = Field(default=1.0, gt=0, le=500)
+    unit_price_paid: float = Field(..., ge=0, le=100000)
+    instant_savings_applied: float = Field(default=0.0, ge=0, le=100000)
+
+    @field_validator("item_number")
+    @classmethod
+    def check_item_number(cls, v: str) -> str:
+        digits = normalize_item_number(v)
+        if len(digits) < 4 or len(digits) > 12:
+            raise ValueError("Item number must contain 4 to 12 digits.")
+        return digits
+
+
+class DealUpdateRequest(BaseModel):
+    item_name: str = Field(default="", max_length=240)
+    warehouse_code: str | None = Field(default=None, max_length=20)
+    promo_type: Literal["fixed_price", "amount_off"] = "amount_off"
+    promo_price: float | None = Field(default=None, ge=0, le=100000)
+    discount_amount: float | None = Field(default=None, gt=0, le=100000)
+    promo_start: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    promo_end: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    quantity_limit: int | None = Field(default=None, ge=1, le=500)
+
+    @field_validator("warehouse_code")
+    @classmethod
+    def clean_warehouse(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip().lstrip("#")
+        return s or None
+
+
 class SettingsUpdateRequest(BaseModel):
     adjustment_window_days: int = Field(default=30, ge=1, le=365)
     min_savings_amount: float = Field(default=0.01, ge=0.0, le=10000)

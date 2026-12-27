@@ -372,6 +372,38 @@ SUBTOTAL                           126.95`;
         await apiJson(`/api/deals/${id}`, { method: "DELETE" });
         showToast("Deal removed");
         setTimeout(() => window.location.reload(), 350);
+      } else if (action === "edit-receipt-item") {
+        const sec = document.getElementById("edit-item-section");
+        if (!sec) return;
+        document.getElementById("edit-item-id").value = btn.getAttribute("data-id") || "";
+        document.getElementById("edit-item-num").value = btn.getAttribute("data-item") || "";
+        document.getElementById("edit-item-name").value = btn.getAttribute("data-name") || "";
+        document.getElementById("edit-item-qty").value = btn.getAttribute("data-qty") || "1";
+        document.getElementById("edit-item-price").value = btn.getAttribute("data-price") || "0.00";
+        document.getElementById("edit-item-disc").value = btn.getAttribute("data-disc") || "0.00";
+        sec.hidden = false;
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action === "close-edit-item") {
+        const sec = document.getElementById("edit-item-section");
+        if (sec) sec.hidden = true;
+      } else if (action === "edit-deal") {
+        const sec = document.getElementById("edit-deal-section");
+        if (!sec) return;
+        document.getElementById("edit-deal-id").value = btn.getAttribute("data-id") || "";
+        const itemLabel = document.getElementById("edit-deal-item-label");
+        if (itemLabel) itemLabel.textContent = btn.getAttribute("data-item") || "";
+        document.getElementById("edit-deal-name").value = btn.getAttribute("data-name") || "";
+        document.getElementById("edit-deal-warehouse").value = btn.getAttribute("data-warehouse") || "";
+        document.getElementById("edit-deal-promo-type").value = btn.getAttribute("data-promo-type") || "amount_off";
+        document.getElementById("edit-deal-amount").value = btn.getAttribute("data-amount") || "";
+        document.getElementById("edit-deal-limit").value = btn.getAttribute("data-limit") || "";
+        document.getElementById("edit-deal-start").value = btn.getAttribute("data-start") || "";
+        document.getElementById("edit-deal-end").value = btn.getAttribute("data-end") || "";
+        sec.hidden = false;
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action === "close-edit-deal") {
+        const sec = document.getElementById("edit-deal-section");
+        if (sec) sec.hidden = true;
       } else if (action === "set-primary-wh") {
         const id = btn.getAttribute("data-id");
         await apiJson(`/api/warehouses/${id}/primary`, { method: "POST" });
@@ -682,5 +714,65 @@ SUBTOTAL                           126.95`;
   // Register lightweight service worker for PWA installability
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  // Edit saved receipt item form
+  const editItemForm = document.getElementById("edit-item-form");
+  if (editItemForm) {
+    editItemForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("edit-item-id").value;
+      try {
+        const res = await apiJson(`/api/receipt-items/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_number: document.getElementById("edit-item-num").value.trim(),
+            clean_name: document.getElementById("edit-item-name").value.trim(),
+            qty: parseFloat(document.getElementById("edit-item-qty").value || "1"),
+            unit_price_paid: parseFloat(document.getElementById("edit-item-price").value || "0"),
+            instant_savings_applied: parseFloat(document.getElementById("edit-item-disc").value || "0"),
+          }),
+        });
+        const hits = (res.matcher && res.matcher.created) || 0;
+        showToast(hits > 0 ? `Item updated! ${hits} new match(es)` : "Item updated!");
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  // Edit saved deal form
+  const editDealForm = document.getElementById("edit-deal-form");
+  if (editDealForm) {
+    editDealForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("edit-deal-id").value;
+      const promoType = document.getElementById("edit-deal-promo-type").value;
+      const amt = parseFloat(document.getElementById("edit-deal-amount").value);
+      const limitVal = document.getElementById("edit-deal-limit").value.trim();
+      try {
+        const res = await apiJson(`/api/deals/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_name: document.getElementById("edit-deal-name").value.trim(),
+            warehouse_code: document.getElementById("edit-deal-warehouse").value || null,
+            promo_type: promoType,
+            promo_price: promoType === "fixed_price" ? amt : null,
+            discount_amount: promoType === "amount_off" ? amt : null,
+            promo_start: document.getElementById("edit-deal-start").value,
+            promo_end: document.getElementById("edit-deal-end").value || null,
+            quantity_limit: limitVal ? parseInt(limitVal, 10) : null,
+          }),
+        });
+        const hits = (res.matcher && res.matcher.created) || 0;
+        showToast(hits > 0 ? `Deal updated! ${hits} new match(es)` : "Deal updated!");
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   }
 })();

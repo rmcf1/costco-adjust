@@ -16,3 +16,7 @@ Always run `.venv/bin/pytest -v` before finishing — `tests/test_guide.py` auto
 ## GitHub Release Notes Rule (Mandatory)
 
 Whenever preparing an update, version bump, or tag to push to GitHub, **always** provide ready-to-paste GitHub Release notes in the response (title, concise summary of changes, contributor credit if applicable, and how to update) formatted in clean plain prose without em or en dashes.
+
+## Return Receipt Safety Rule (Deferred Feature Guardrail)
+
+Do **not** implement automatic deletion, auto-dismissal, or silent quantity subtraction when a return receipt is uploaded. False negatives (silently hiding a real refund owed on a newer repeat purchase, partial return, or price-adjustment slip) are worse than asking a user to tap **Dismiss** once. If return-receipt support is ever implemented later, it must route to a **Review Return** confirmation step where the user explicitly selects the matching original receipt and chooses **Ignore**, **Reduce quantity**, or **Dismiss**.
