@@ -475,6 +475,122 @@ def list_price_observations(
     return _dict_rows(rows)
 
 
+def update_receipt(
+    conn: sqlite3.Connection,
+    receipt_id: int,
+    payload: Any,
+    window_days: int,
+) -> dict[str, Any] | None:
+    row = conn.execute("SELECT id FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+    if not row:
+        return None
+    warehouse_label = ""
+    wh_id = None if payload.channel == "online" else payload.warehouse_id
+    if payload.channel == "online":
+        warehouse_label = "Costco.com (Online)"
+    elif wh_id is not None:
+        wh = conn.execute("SELECT code, name FROM warehouses WHERE id = ?", (wh_id,)).fetchone()
+        if wh:
+            warehouse_label = f"#{wh['code']} {wh['name']}"
+    conn.execute(
+        """
+        UPDATE receipts
+        SET purchase_date = ?,
+            warehouse_id = ?,
+            warehouse_label = ?,
+            channel = ?,
+            receipt_number = ?,
+            notes = ?
+        WHERE id = ?
+        """,
+        (
+            payload.purchase_date,
+            wh_id,
+            warehouse_label,
+            payload.channel,
+            payload.receipt_number.strip(),
+            payload.notes.strip(),
+            receipt_id,
+        ),
+    )
+    # Recalculate adjustment window expiration for all items on this receipt
+    new_expires = (date.fromisoformat(payload.purchase_date) + timedelta(days=window_days)).isoformat()
+    conn.execute(
+        "UPDATE receipt_items SET expires_on = ? WHERE receipt_id = ?",
+        (new_expires, receipt_id),
+    )
+    return get_receipt(conn, receipt_id)
+
+
+def add_receipt_item(
+    conn: sqlite3.Connection,
+    receipt_id: int,
+    item: Any,
+    window_days: int,
+    now_iso: str,
+) -> dict[str, Any] | None:
+    rec = conn.execute(
+        "SELECT id, purchase_date FROM receipts WHERE id = ?", (receipt_id,)
+    ).fetchone()
+    if not rec:
+        return None
+    expires_on = (date.fromisoformat(rec["purchase_date"]) + timedelta(days=window_days)).isoformat()
+    net_unit = round(max(0.0, float(item.unit_price_paid) - float(item.instant_savings_applied)), 2)
+    line_total = round(net_unit * float(item.qty), 2)
+    clean_name = (item.clean_name or item.raw_description or f"Item {item.item_number}").strip()
+    cur = conn.execute(
+        """
+        INSERT INTO receipt_items (
+            receipt_id, item_number, raw_description, clean_name,
+            qty, unit_price_paid, instant_savings_applied, net_unit_price,
+            line_total, expires_on, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            receipt_id,
+            normalize_item_number(item.item_number),
+            (item.raw_description or clean_name).strip(),
+            clean_name,
+            round(float(item.qty), 3),
+            round(float(item.unit_price_paid), 2),
+            round(float(item.instant_savings_applied), 2),
+            net_unit,
+            line_total,
+            expires_on,
+            now_iso,
+        ),
+    )
+    new_sub = conn.execute(
+        "SELECT COALESCE(SUM(line_total), 0.0) FROM receipt_items WHERE receipt_id = ?",
+        (receipt_id,),
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE receipts SET subtotal = ? WHERE id = ?",
+        (round(float(new_sub), 2), receipt_id),
+    )
+    row = conn.execute("SELECT * FROM receipt_items WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_receipt_item(conn: sqlite3.Connection, item_id: int) -> bool:
+    row = conn.execute(
+        "SELECT receipt_id FROM receipt_items WHERE id = ?", (item_id,)
+    ).fetchone()
+    if not row:
+        return False
+    receipt_id = int(row["receipt_id"])
+    conn.execute("DELETE FROM receipt_items WHERE id = ?", (item_id,))
+    new_sub = conn.execute(
+        "SELECT COALESCE(SUM(line_total), 0.0) FROM receipt_items WHERE receipt_id = ?",
+        (receipt_id,),
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE receipts SET subtotal = ? WHERE id = ?",
+        (round(float(new_sub), 2), receipt_id),
+    )
+    return True
+
+
 def update_receipt_item(
     conn: sqlite3.Connection, item_id: int, payload: Any
 ) -> dict[str, Any] | None:

@@ -33,15 +33,19 @@ from app.models import (
     DealUpdateRequest,
     PasteTextRequest,
     ReceiptCreateRequest,
+    ReceiptItemInput,
     ReceiptItemUpdateRequest,
+    ReceiptUpdateRequest,
     SettingsUpdateRequest,
     WarehouseCreateRequest,
 )
 from app.repositories import (
+    add_receipt_item,
     create_receipt,
     create_warehouse,
     delete_price_observation,
     delete_receipt,
+    delete_receipt_item,
     delete_warehouse,
     find_duplicate_receipt,
     get_dashboard_summary,
@@ -56,6 +60,7 @@ from app.repositories import (
     set_primary_warehouse,
     update_adjustment_status,
     update_price_observation,
+    update_receipt,
     update_receipt_item,
     upsert_price_observation,
 )
@@ -878,6 +883,66 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         if stored:
             remove_uploaded_file(settings.uploads_dir, stored)
         return {"deleted": True}
+
+    @app.put("/api/receipts/{receipt_id}", dependencies=[Depends(require_auth)])
+    def api_update_receipt(
+        receipt_id: int,
+        payload: ReceiptUpdateRequest,
+        request: Request,
+    ):
+        settings: Settings = request.app.state.settings
+        today = settings.today()
+        now_iso = settings.now_iso()
+        with get_conn(settings.db_path) as conn:
+            prefs = get_prefs(conn, settings)
+            updated = update_receipt(
+                conn, receipt_id, payload, int(prefs["adjustment_window_days"])
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Receipt not found.")
+            match_stats = recompute_adjustments(
+                conn, today, float(prefs["min_savings_amount"]), now_iso
+            )
+            push_summary_webhook(conn, settings)
+        return {"receipt": updated, "matcher": match_stats}
+
+    @app.post("/api/receipts/{receipt_id}/items", dependencies=[Depends(require_auth)])
+    def api_add_receipt_item(
+        receipt_id: int,
+        payload: ReceiptItemInput,
+        request: Request,
+    ):
+        settings: Settings = request.app.state.settings
+        today = settings.today()
+        now_iso = settings.now_iso()
+        with get_conn(settings.db_path) as conn:
+            prefs = get_prefs(conn, settings)
+            item = add_receipt_item(
+                conn, receipt_id, payload, int(prefs["adjustment_window_days"]), now_iso
+            )
+            if item is None:
+                raise HTTPException(status_code=404, detail="Receipt not found.")
+            match_stats = recompute_adjustments(
+                conn, today, float(prefs["min_savings_amount"]), now_iso
+            )
+            push_summary_webhook(conn, settings)
+        return {"item": item, "matcher": match_stats}
+
+    @app.delete("/api/receipt-items/{item_id}", dependencies=[Depends(require_auth)])
+    def api_delete_receipt_item(item_id: int, request: Request):
+        settings: Settings = request.app.state.settings
+        today = settings.today()
+        now_iso = settings.now_iso()
+        with get_conn(settings.db_path) as conn:
+            deleted = delete_receipt_item(conn, item_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail="Receipt item not found.")
+            prefs = get_prefs(conn, settings)
+            match_stats = recompute_adjustments(
+                conn, today, float(prefs["min_savings_amount"]), now_iso
+            )
+            push_summary_webhook(conn, settings)
+        return {"deleted": True, "matcher": match_stats}
 
     @app.put("/api/receipt-items/{item_id}", dependencies=[Depends(require_auth)])
     def api_update_receipt_item(

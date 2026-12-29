@@ -32,9 +32,10 @@ def _parse_amount(raw: str) -> float:
 # Line like:  1234567 HUGGIES PLUS 4   49.99 N
 # or:         E       782796 ***KSWTR40PK  11.97 N
 # or:         E       4899   MANDARINS      4.99 Y
+# or:         3 E     545345 KS PISTACHIO   16.99 J   (minor paper-crease noise before E/F)
 # Also accepts common OCR-confused leading item chars (OoBbIlSsGg -> digits)
 _ITEM_LINE_RE = re.compile(
-    rf"^\s*(?:[EF]\s+)?(?P<item>[\dOoBbIlSsGg]{{4,8}})\s+(?P<desc>[A-Za-z0-9*][^\n]{{1,65}}?)\s+\$?(?P<price>{_AMOUNT_PAT})(?P<minus>-?)"
+    rf"^\s*(?:(?:(?:[^\w\s]{{1,5}}\s+){{1,3}}|[0-9]\s+)?[EF]\s+)?(?P<item>[\dOoBbIlSsGg]{{4,8}})\s+(?P<desc>[A-Za-z0-9*][^\n]{{1,65}}?)\s+\$?(?P<price>{_AMOUNT_PAT})(?P<minus>-?)"
     + _TAX_SUFFIX
 )
 
@@ -89,7 +90,12 @@ _RECEIPT_NUM_RE = re.compile(
     re.IGNORECASE,
 )
 _BARCODE_RE = re.compile(r"^\s*(\d{18,24})\s*$", re.MULTILINE)
-_SUBTOTAL_RE = re.compile(rf"\bSUBTOTAL\s+\$?({_AMOUNT_PAT})", re.IGNORECASE)
+# Allow minor OCR clipping of "SUBTOTAL" (e.g. "SUBTO' 86.94")
+_SUBTOTAL_RE = re.compile(rf"\bSUBTO[A-Z'’`]{{0,5}}\s+\$?({_AMOUNT_PAT})", re.IGNORECASE)
+_ITEMS_SOLD_RE = re.compile(
+    r"\b(?:TOTAL\s+NUMBER\s+OF\s+)?ITEMS\s+SOLD\s*[:=]?\s*(\d{1,3})\b",
+    re.IGNORECASE,
+)
 
 _IGNORE_DESC_KEYWORDS = (
     "SUBTOTAL",
@@ -212,6 +218,13 @@ def parse_receipt_text(
     if sm:
         subtotal = _parse_amount(sm.group(1))
 
+    items_sold: int | None = None
+    ism = _ITEMS_SOLD_RE.search(text)
+    if ism:
+        val = int(ism.group(1))
+        if 1 <= val <= 500:
+            items_sold = val
+
     items: list[dict[str, Any]] = []
     items_by_number: dict[str, list[dict[str, Any]]] = {}
     pending_qty: tuple[float, float] | None = None
@@ -318,20 +331,29 @@ def parse_receipt_text(
         warnings.append(
             "No line items were automatically recognized. You can add items manually below or paste cleaner receipt text."
         )
-    elif subtotal is not None:
-        parsed_sum = round(
-            sum(
-                max(0.0, it["unit_price_paid"] - it["instant_savings_applied"]) * it["qty"]
-                for it in items
-            ),
-            2,
-        )
-        diff = round(subtotal - parsed_sum, 2)
-        if abs(diff) > 0.05:
-            warnings.append(
-                f"Parsed items sum to ${parsed_sum:.2f}, but the receipt subtotal is ${subtotal:.2f} "
-                f"(difference: ${abs(diff):.2f}). Check for a missed line item or misread digit before saving."
+    else:
+        if subtotal is not None:
+            parsed_sum = round(
+                sum(
+                    max(0.0, it["unit_price_paid"] - it["instant_savings_applied"]) * it["qty"]
+                    for it in items
+                ),
+                2,
             )
+            diff = round(subtotal - parsed_sum, 2)
+            if abs(diff) > 0.05:
+                warnings.append(
+                    f"Parsed items sum to ${parsed_sum:.2f}, but the receipt subtotal is ${subtotal:.2f} "
+                    f"(difference: ${abs(diff):.2f}). Check for a missed line item or misread digit before saving."
+                )
+        if items_sold is not None:
+            parsed_qty = sum(float(it["qty"]) for it in items)
+            if abs(parsed_qty - items_sold) > 0.01:
+                qty_label = str(int(parsed_qty)) if parsed_qty == int(parsed_qty) else f"{parsed_qty:.1f}"
+                warnings.append(
+                    f"Parsed {qty_label} item(s), but the receipt says {items_sold} items sold. "
+                    "Check for a missed line item or quantity before saving."
+                )
 
     return {
         "receipt_number": receipt_number,
@@ -340,6 +362,7 @@ def parse_receipt_text(
         "warehouse_label": warehouse_label,
         "channel": channel,
         "subtotal": subtotal,
+        "items_sold": items_sold,
         "raw_text": text,
         "items": items,
         "warnings": warnings,
@@ -379,6 +402,8 @@ def extract_text_from_pdf(file_path: Path) -> tuple[str, list[str]]:
 
 
 def extract_text_from_image(file_path: Path) -> tuple[str, list[str]]:
+    import tempfile
+
     warnings: list[str] = []
     if not shutil.which("tesseract"):
         warnings.append(
@@ -386,9 +411,26 @@ def extract_text_from_image(file_path: Path) -> tuple[str, list[str]]:
         )
         return "", warnings
 
+    target_path = file_path
+    tmp_oriented: Path | None = None
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(file_path) as raw_img:
+            exif = raw_img.getexif()
+            orientation = exif.get(274, 1) if exif else 1
+            if orientation and orientation != 1:
+                transposed = ImageOps.exif_transpose(raw_img)
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                    transposed.save(tf.name)
+                    tmp_oriented = Path(tf.name)
+                    target_path = tmp_oriented
+    except Exception:
+        pass
+
     try:
         proc = subprocess.run(
-            ["tesseract", str(file_path), "stdout", "--psm", "6"],
+            ["tesseract", str(target_path), "stdout", "--psm", "6"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -399,6 +441,9 @@ def extract_text_from_image(file_path: Path) -> tuple[str, list[str]]:
         warnings.append(f"Tesseract returned exit code {proc.returncode}: {proc.stderr.strip()[:200]}")
     except Exception as exc:
         warnings.append(f"Tesseract OCR failed: {exc}")
+    finally:
+        if tmp_oriented is not None:
+            tmp_oriented.unlink(missing_ok=True)
     return "", warnings
 
 

@@ -108,6 +108,14 @@ class WarehouseCreateRequest(BaseModel):
         return v.strip().lstrip("#")
 
 
+class ReceiptUpdateRequest(BaseModel):
+    purchase_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    warehouse_id: int | None = None
+    channel: Literal["warehouse", "online"] = "warehouse"
+    receipt_number: str = Field(default="", max_length=80)
+    notes: str = Field(default="", max_length=1000)
+
+
 class ReceiptItemUpdateRequest(BaseModel):
     item_number: str = Field(..., min_length=1, max_length=20)
     clean_name: str = Field(default="", max_length=240)

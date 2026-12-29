@@ -179,6 +179,89 @@
     </div>
     <div class="form-row mt-md">
       <button type="submit" class="btn btn-success">Save Changes & Re-check Deals</button>
+      <button type="button" class="btn btn-danger-ghost btn-sm ml-auto" data-action="delete-receipt-item">Delete Item</button>
+    </div>
+  </form>
+</section>
+
+<section id="edit-receipt-section" class="panel mt-md" hidden>
+  <div class="section-head">
+    <h2>Edit Receipt Details</h2>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="close-edit-receipt">Cancel</button>
+  </div>
+  <form id="edit-receipt-form">
+    <input type="hidden" id="edit-rec-id" value="" />
+    <div class="grid-3">
+      <label class="field">
+        <span>Purchase Date</span>
+        <input type="date" id="edit-rec-date" required />
+      </label>
+      <label class="field">
+        <span>Channel</span>
+        <select id="edit-rec-channel">
+          <option value="warehouse">Warehouse (in-person)</option>
+          <option value="online">Costco.com (online)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Warehouse</span>
+        <select id="edit-rec-warehouse">
+          <option value="">— Select warehouse —</option>
+          {% for wh in warehouses %}
+          <option value="{{ wh.id }}">#{{ wh.code }} {{ wh.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="grid-2 mt-sm">
+      <label class="field">
+        <span>Receipt / Order # (optional)</span>
+        <input type="text" id="edit-rec-number" />
+      </label>
+      <label class="field">
+        <span>Notes (optional)</span>
+        <input type="text" id="edit-rec-notes" />
+      </label>
+    </div>
+    <div class="form-row mt-md">
+      <button type="submit" class="btn btn-success">Save Receipt Details</button>
+    </div>
+  </form>
+</section>
+
+<section id="add-item-section" class="panel mt-md" hidden>
+  <div class="section-head">
+    <h2>Add Item to Receipt (<span id="add-item-rec-label"></span>)</h2>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="close-add-item">Cancel</button>
+  </div>
+  <form id="add-item-form">
+    <input type="hidden" id="add-item-rec-id" value="" />
+    <div class="grid-3">
+      <label class="field">
+        <span>Item #</span>
+        <input type="text" id="add-item-num" required placeholder="e.g. 545345" />
+      </label>
+      <label class="field">
+        <span>Description</span>
+        <input type="text" id="add-item-name" required placeholder="e.g. KS Pistachios" />
+      </label>
+      <label class="field">
+        <span>Qty</span>
+        <input type="number" step="any" min="0.01" id="add-item-qty" value="1" required />
+      </label>
+    </div>
+    <div class="grid-2 mt-sm">
+      <label class="field">
+        <span>Unit Price Paid ($)</span>
+        <input type="number" step="0.01" min="0" id="add-item-price" required placeholder="16.99" />
+      </label>
+      <label class="field">
+        <span>Instant Off / Unit ($)</span>
+        <input type="number" step="0.01" min="0" id="add-item-disc" value="0.00" required />
+      </label>
+    </div>
+    <div class="form-row mt-md">
+      <button type="submit" class="btn btn-success">Add Item & Check Deals</button>
     </div>
   </form>
 </section>
@@ -240,6 +323,24 @@
             </table>
           </div>
           <div class="form-row mt-sm">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              data-action="add-item-to-receipt"
+              data-id="{{ r.id }}"
+              data-label="{{ r.purchase_date }} · {{ r.warehouse_label or ('Online' if r.channel == 'online' else 'Warehouse') }}"
+            >+ Add Item</button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              data-action="edit-receipt"
+              data-id="{{ r.id }}"
+              data-date="{{ r.purchase_date }}"
+              data-channel="{{ r.channel }}"
+              data-warehouse="{{ r.warehouse_id or '' }}"
+              data-number="{{ r.receipt_number or '' }}"
+              data-notes="{{ r.notes or '' }}"
+            >Edit Receipt</button>
             {% if r.stored_filename %}
               <a href="/api/receipts/file/{{ r.stored_filename }}" target="_blank" class="btn btn-ghost btn-sm">View Original File</a>
               <span class="muted small">Auto-deletes {{ r.raw_file_expires_at or 'never' }}</span>

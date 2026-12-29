@@ -1,6 +1,6 @@
 # Costco Adjust — User Guide & Instruction Manual
 
-**Version:** `0.3.7` · **Last updated:** `2026-12-26`
+**Version:** `0.3.8` · **Last updated:** `2026-12-29`
 
 > This is a **living document**. Anytime a feature, screen, setting, or limit is added, changed, or removed, this guide and its Change Log are updated in the same change. You can also read it anytime inside the app at **`/guide`**.
 
@@ -68,7 +68,8 @@ Every method opens the **Review & Confirm Receipt** screen:
 - Check each row's **Item #**, **Description**, **Qty**, **Unit Price** (before instant savings), and **Instant Off** (per-unit discount already applied on the receipt).
 - **Automatic OCR hardening:** Repairs common character confusions in item numbers (e.g., `O`→`0`, `I`/`l`→`1`, `B`→`8`, `S`→`5`), attaches `TPD/` checkout-discount lines, and rejects bogus quantity multipliers that don't divide evenly into the line total.
 - **Duplicate receipt protection:** Warns you if an uploaded file, barcode/receipt #, or date + warehouse + subtotal matches an already-saved receipt (blocks accidental double-saves unless you check **Save anyway**).
-- **Subtotal check:** Compares parsed items against the printed **Subtotal** — if they don't match, an amber warning flags the exact dollar difference so missed lines aren't silently dropped.
+- **Subtotal & item-count checks:** Compares parsed items against both the printed **Subtotal** (even if OCR clips letters like `SUBTO'`) and **TOTAL NUMBER OF ITEMS SOLD = N**, showing an amber warning if the dollar sum or item count does not match.
+- **Leading crease noise tolerance:** Handles minor shadow/crease symbols right before `E` / `F` item prefixes (common on folded paper receipts) and auto-rotates sideways phone photos via EXIF orientation.
 - **Single and bulk JSON import:** Upload a `.json` file on `/receipts` or `POST` to `/api/receipts/import`. Accepts a single receipt object, a bare JSON array (`[...]`), `{"receipts": [...]}`, legacy `data.receipts`, and current Costco.com GraphQL `data.receiptsWithCounts.receipts` payloads (including `/ITEM_NUMBER` discount lines stored in `frenchItemDescription1`). Multi-receipt files open a preview table showing ready, duplicate, and empty receipts before importing, and skip duplicates automatically by default (up to 500 receipts and 15 MB per import).
 - Tap **Save Receipt & Check Deals**. Matches appear immediately on the **Adjustments** tab.
 
@@ -114,7 +115,7 @@ Manual entry and **Bulk Import (Text or CSV)** remain available as optional back
 - **Using it away from home (Tailscale, no DDNS needed):** Avoid router port forwarding and DDNS. Install the free **Tailscale** app on the host running Costco Adjust and on your phone or iPad, sign in to the same account, and open `http://<host-tailscale-name>:8088` (or use `tailscale serve` for tailnet-only HTTPS). Everything stays encrypted and private to your own devices.
 - **No Costco credentials stored:** Your Costco username and password are never entered or saved in the app.
 - **Database & CSV Backup:** Use **Settings > Download Database Backup** (`GET /api/backup/db`) for a safe live SQLite snapshot of your receipts, deals, history, and settings (excludes raw images in `data/uploads/`). Use **History → Export CSV** for a spreadsheet export (protected against spreadsheet formula injection).
-- **Editing saved entries:** Spot a typo on a saved receipt item or deal? Tap **Edit** on `/receipts` or `/deals` to fix it in place; subtotals and adjustment matches update automatically.
+- **Editing saved entries:** On `/receipts`, you can tap **Edit Receipt** (`PUT /api/receipts/{id}`) to fix a misread date, warehouse, channel, receipt #, or notes (expiration dates update automatically), tap **+ Add Item** (`POST /api/receipts/{id}/items`) to add a missed item, or tap **Edit** on any item row to update or **Delete Item** (`DELETE /api/receipt-items/{id}`). On `/deals`, tap **Edit** (`PUT /api/deals/{id}`) to adjust a saved deal in place. Subtotals and adjustment matches recompute automatically.
 
 ---
 
@@ -191,6 +192,11 @@ If you specifically want Docker containers to update automatically, you can opt 
 ---
 
 ## 9. Change Log
+
+### `0.3.8` — 2026-12-29
+- **Full saved-receipt editing:** Added **Edit Receipt** (`PUT /api/receipts/{id}`, recomputing item `expires_on` when the purchase date changes), **+ Add Item** (`POST /api/receipts/{id}/items`), and **Delete Item** (`DELETE /api/receipt-items/{id}`) on `/receipts`, automatically recomputing subtotals and deal matches.
+- **Receipt count check & paper-receipt OCR hardening:** Added `ITEMS SOLD = N` quantity mismatch warnings, relaxed `SUBTOTAL` detection for clipped OCR (`SUBTO'`), tolerated minor leading crease/shadow noise immediately before `E`/`F` item prefixes, and added EXIF auto-rotation before Tesseract OCR on phone photos.
+- **Mobile UI polish:** Kept days-left badges (`28d left`) on a single line (`white-space: nowrap`).
 
 ### `0.3.7` — 2026-12-26
 - **One-click database backup:** Added `GET /api/backup/db` (online WAL-safe SQLite snapshot, auth-protected when `APP_PASSWORD` or `API_KEY` is set) and a **Download Database Backup** button under **Settings**.

@@ -314,3 +314,27 @@ def test_parse_json_receipts_supports_arrays_and_wrappers():
     # Backwards-compatible single-receipt helper still returns first receipt
     first = parse_json_receipt(json.dumps([r1, r2]), WAREHOUSES, fallback_date=date(2026, 12, 21))
     assert first["receipt_number"] == "21000100000002612010001"
+
+
+def test_parse_items_sold_warning_clipped_subtotal_and_leading_crease_noise():
+    """Anonymized regression test for leading crease noise before E, clipped SUBTO', and ITEMS SOLD."""
+    text = """
+    MAIN STREET #1001
+    12/20/2026
+    =. ~ E  1951001 SAMPLE SNACK         13.99
+    0000406001 /1951001                   4.00-
+    E       1927001 SAMPLE PROTEIN       19.99 A
+    0000404001 /1927001                   5.00-A
+    3 E     545001 SAMPLE NUTS           16.99 J
+    E       30601 BANANAS                 1.49
+    SUBTO’                               43.46
+    TOTAL NUMBER OF ITEMS SOLD =          5
+    """
+    parsed = parse_receipt_text(text, WAREHOUSES, fallback_date=date(2026, 12, 29))
+    nums = [it["item_number"] for it in parsed["items"]]
+    assert nums == ["1951001", "1927001", "545001", "30601"]
+    assert parsed["subtotal"] == 43.46
+    assert parsed["items_sold"] == 5
+    assert parsed["items"][0]["instant_savings_applied"] == 4.00
+    assert parsed["items"][1]["instant_savings_applied"] == 5.00
+    assert any("Parsed 4 item(s), but the receipt says 5 items sold" in w for w in parsed["warnings"])

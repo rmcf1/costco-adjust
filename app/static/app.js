@@ -386,6 +386,50 @@ SUBTOTAL                           126.95`;
       } else if (action === "close-edit-item") {
         const sec = document.getElementById("edit-item-section");
         if (sec) sec.hidden = true;
+      } else if (action === "delete-receipt-item") {
+        const id = document.getElementById("edit-item-id").value;
+        if (!id || !window.confirm("Delete this item from the receipt?")) return;
+        await apiJson(`/api/receipt-items/${id}`, { method: "DELETE" });
+        showToast("Item deleted");
+        setTimeout(() => window.location.reload(), 400);
+      } else if (action === "edit-receipt") {
+        const sec = document.getElementById("edit-receipt-section");
+        if (!sec) return;
+        ["edit-item-section", "add-item-section"].forEach((s) => {
+          const el = document.getElementById(s);
+          if (el) el.hidden = true;
+        });
+        document.getElementById("edit-rec-id").value = btn.getAttribute("data-id") || "";
+        document.getElementById("edit-rec-date").value = btn.getAttribute("data-date") || "";
+        document.getElementById("edit-rec-channel").value = btn.getAttribute("data-channel") || "warehouse";
+        document.getElementById("edit-rec-warehouse").value = btn.getAttribute("data-warehouse") || "";
+        document.getElementById("edit-rec-number").value = btn.getAttribute("data-number") || "";
+        document.getElementById("edit-rec-notes").value = btn.getAttribute("data-notes") || "";
+        sec.hidden = false;
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action === "close-edit-receipt") {
+        const sec = document.getElementById("edit-receipt-section");
+        if (sec) sec.hidden = true;
+      } else if (action === "add-item-to-receipt") {
+        const sec = document.getElementById("add-item-section");
+        if (!sec) return;
+        ["edit-item-section", "edit-receipt-section"].forEach((s) => {
+          const el = document.getElementById(s);
+          if (el) el.hidden = true;
+        });
+        document.getElementById("add-item-rec-id").value = btn.getAttribute("data-id") || "";
+        const lbl = document.getElementById("add-item-rec-label");
+        if (lbl) lbl.textContent = btn.getAttribute("data-label") || "";
+        document.getElementById("add-item-num").value = "";
+        document.getElementById("add-item-name").value = "";
+        document.getElementById("add-item-qty").value = "1";
+        document.getElementById("add-item-price").value = "";
+        document.getElementById("add-item-disc").value = "0.00";
+        sec.hidden = false;
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action === "close-add-item") {
+        const sec = document.getElementById("add-item-section");
+        if (sec) sec.hidden = true;
       } else if (action === "edit-deal") {
         const sec = document.getElementById("edit-deal-section");
         if (!sec) return;
@@ -769,6 +813,62 @@ SUBTOTAL                           126.95`;
         });
         const hits = (res.matcher && res.matcher.created) || 0;
         showToast(hits > 0 ? `Deal updated! ${hits} new match(es)` : "Deal updated!");
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  // Edit saved receipt header/details form
+  const editReceiptForm = document.getElementById("edit-receipt-form");
+  if (editReceiptForm) {
+    editReceiptForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("edit-rec-id").value;
+      const whVal = document.getElementById("edit-rec-warehouse").value;
+      try {
+        const res = await apiJson(`/api/receipts/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            purchase_date: document.getElementById("edit-rec-date").value,
+            channel: document.getElementById("edit-rec-channel").value,
+            warehouse_id: whVal ? parseInt(whVal, 10) : null,
+            receipt_number: document.getElementById("edit-rec-number").value.trim(),
+            notes: document.getElementById("edit-rec-notes").value.trim(),
+          }),
+        });
+        const hits = (res.matcher && res.matcher.created) || 0;
+        showToast(hits > 0 ? `Receipt updated! ${hits} new match(es)` : "Receipt details updated!");
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  // Add item to an already-saved receipt form
+  const addItemForm = document.getElementById("add-item-form");
+  if (addItemForm) {
+    addItemForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const recId = document.getElementById("add-item-rec-id").value;
+      try {
+        const res = await apiJson(`/api/receipts/${recId}/items`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_number: document.getElementById("add-item-num").value.trim(),
+            clean_name: document.getElementById("add-item-name").value.trim(),
+            raw_description: document.getElementById("add-item-name").value.trim(),
+            qty: parseFloat(document.getElementById("add-item-qty").value || "1"),
+            unit_price_paid: parseFloat(document.getElementById("add-item-price").value || "0"),
+            instant_savings_applied: parseFloat(document.getElementById("add-item-disc").value || "0"),
+          }),
+        });
+        const hits = (res.matcher && res.matcher.created) || 0;
+        showToast(hits > 0 ? `Item added! ${hits} new match(es)` : "Item added!");
         setTimeout(() => window.location.reload(), 500);
       } catch (err) {
         showToast(err.message, true);
