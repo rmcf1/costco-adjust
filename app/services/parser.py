@@ -370,17 +370,13 @@ def parse_receipt_text(
 
 
 def extract_text_from_pdf(file_path: Path) -> tuple[str, list[str]]:
-    warnings: list[str] = []
-    chunks: list[str] = []
-    try:
-        reader = PdfReader(str(file_path))
-        for page in reader.pages:
-            chunks.append(page.extract_text() or "")
-    except Exception as exc:
-        warnings.append(f"pypdf read warning: {exc}")
+    import tempfile
 
-    text = "\n".join(chunks).strip()
-    if len(text) < 20 and shutil.which("pdftotext"):
+    warnings: list[str] = []
+    text = ""
+
+    # Prefer pdftotext -layout first to preserve multi-column receipt alignment.
+    if shutil.which("pdftotext"):
         try:
             proc = subprocess.run(
                 ["pdftotext", "-layout", str(file_path), "-"],
@@ -392,7 +388,45 @@ def extract_text_from_pdf(file_path: Path) -> tuple[str, list[str]]:
             if proc.returncode == 0 and proc.stdout.strip():
                 text = proc.stdout.strip()
         except Exception as exc:
-            warnings.append(f"pdftotext fallback warning: {exc}")
+            warnings.append(f"pdftotext warning: {exc}")
+
+    # Fall back to pypdf if pdftotext is missing or returned minimal text.
+    if len(text) < 20:
+        chunks: list[str] = []
+        try:
+            reader = PdfReader(str(file_path))
+            for page in reader.pages:
+                chunks.append(page.extract_text() or "")
+            pypdf_text = "\n".join(chunks).strip()
+            if len(pypdf_text) > len(text):
+                text = pypdf_text
+        except Exception as exc:
+            warnings.append(f"pypdf read warning: {exc}")
+
+    # Last-resort OCR fallback for scanned image-only PDFs (up to 5 pages).
+    if len(text) < 20 and shutil.which("pdftoppm") and shutil.which("tesseract"):
+        try:
+            with tempfile.TemporaryDirectory(prefix="costco-pdf-ocr-") as tmp_dir:
+                prefix = Path(tmp_dir) / "page"
+                proc = subprocess.run(
+                    ["pdftoppm", "-png", "-r", "200", "-f", "1", "-l", "5", str(file_path), str(prefix)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    ocr_chunks: list[str] = []
+                    for img_path in sorted(Path(tmp_dir).glob("page*.png")):
+                        page_text, page_warns = extract_text_from_image(img_path)
+                        if page_text.strip():
+                            ocr_chunks.append(page_text.strip())
+                        warnings.extend(page_warns)
+                    ocr_text = "\n".join(ocr_chunks).strip()
+                    if len(ocr_text) > len(text):
+                        text = ocr_text
+        except Exception as exc:
+            warnings.append(f"PDF OCR fallback warning: {exc}")
 
     if len(text) < 20:
         warnings.append(

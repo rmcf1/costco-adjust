@@ -85,6 +85,14 @@
         {% if item.promo_end %}Promo runs {{ item.promo_start }} → {{ item.promo_end }} · {% endif %}Receipt window ends {{ item.expires_on }}
       </div>
 
+      <div class="claim-hint">
+        {% if item.channel == 'online' %}
+          <strong>How to claim:</strong> Request online via Costco.com Orders &amp; Purchases → Price Adjustment (no store visit needed).
+        {% else %}
+          <strong>How to claim:</strong> Show your receipt and item #{{ item.item_number }} at the Membership / Returns desk before {{ item.expires_on }}.
+        {% endif %}
+      </div>
+
       <div class="adj-actions">
         <button type="button" class="btn btn-success" data-action="adj-action" data-id="{{ item.id }}" data-status="adjusted" data-amount="{{ "%.2f"|format(item.total_savings) }}">
           ✓ Mark Adjusted

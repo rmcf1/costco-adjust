@@ -127,6 +127,10 @@
       <input type="url" id="set-webhook-url" value="{{ prefs.webhook_url }}" placeholder="http://homeassistant.local/api/webhook/costco_adjust" />
     </label>
     <label class="checkbox-field mt-sm">
+      <input type="checkbox" id="set-summary-webhooks" {% if prefs.send_summary_webhooks %}checked{% endif %} />
+      <span>Send silent <code>summary_update</code> webhooks for Home Assistant dashboards (turn off if your webhook directly sends phone alerts)</span>
+    </label>
+    <label class="checkbox-field mt-sm">
       <input type="checkbox" id="set-feed-sync" {% if prefs.enable_coupon_feed_sync %}checked{% endif %} />
       <span>Enable scheduled Costco coupon-book / hot-buys RSS feed check</span>
     </label>

@@ -122,7 +122,11 @@
   </div>
   <form id="edit-deal-form">
     <input type="hidden" id="edit-deal-id" value="" />
-    <div class="grid-2">
+    <div class="grid-3">
+      <label class="field" id="edit-deal-item-wrap">
+        <span>Item #</span>
+        <input type="text" id="edit-deal-item-number" inputmode="numeric" placeholder="e.g. 1723203" />
+      </label>
       <label class="field">
         <span>Item Name</span>
         <input type="text" id="edit-deal-name" />
@@ -225,6 +229,7 @@
                   data-action="edit-deal"
                   data-id="{{ d.id }}"
                   data-item="{{ d.item_number }}"
+                  data-match-mode="{{ d.match_mode }}"
                   data-name="{{ d.item_name or '' }}"
                   data-promo-type="{{ d.promo_type }}"
                   data-amount="{{ '%.2f'|format((d.promo_price if d.promo_type == 'fixed_price' else d.discount_amount) or 0) }}"

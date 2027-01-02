@@ -231,6 +231,8 @@ def notify_sync_degraded(
 def push_summary_webhook(conn: sqlite3.Connection, settings: Settings) -> bool:
     """Silently push current stats snapshot to webhook_url (no phone alert spam)."""
     prefs = get_prefs(conn, settings)
+    if not prefs.get("send_summary_webhooks", True):
+        return False
     webhook_url = (prefs.get("webhook_url") or "").strip()
     if not webhook_url or not _is_safe_http_url(webhook_url):
         return False

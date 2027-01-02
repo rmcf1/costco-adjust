@@ -1,6 +1,6 @@
 # Costco Adjust — User Guide & Instruction Manual
 
-**Version:** `0.3.8` · **Last updated:** `2026-12-29`
+**Version:** `0.3.9` · **Last updated:** `2027-01-01`
 
 > This is a **living document**. Anytime a feature, screen, setting, or limit is added, changed, or removed, this guide and its Change Log are updated in the same change. You can also read it anytime inside the app at **`/guide`**.
 
@@ -57,7 +57,9 @@ systemctl --user disable --now costco-adjust  # stop & disable
 
 ### Step 1: Add a Receipt (`/receipts`)
 Pick whichever input method is fastest for you:
-1. **Upload File:** Choose a screenshot, photo, PDF, `.txt`, or `.json` file (max 15 MB). Tap **Parse Uploaded File**.
+1. **Upload File:** Choose one or more screenshots, photos, PDFs, `.txt`, or `.json` files (max 15 MB each). Tap **Parse Uploaded File(s)**.
+   - *Multi-file upload queue:* Picking 2 or more screenshots, photos, PDFs, or `.txt` files parses them one by one and steps you through a **Receipt 1 of N** review queue with **Save & Next** and **Skip & Next** buttons (bulk `.json` files should still be uploaded one at a time).
+   - *PDF extraction:* Prefers `pdftotext -layout` first to preserve multi-column receipt alignment, falls back to `pypdf`, and falls back to `pdftoppm` + Tesseract OCR (up to 5 pages) for scanned image-only PDFs.
    - *Tip for Costco app screenshots:* Make sure the **right-hand price column is visible** and not cropped off (use the app's **Share / Print to PDF** option, zoom out, or rotate to landscape if needed).
    - *OCR note:* On non-Docker Linux hosts, install `tesseract-ocr` once (`sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-eng`). Costco Adjust detects it automatically with no restart needed. Alternatively, use **Paste Text** (iOS Live Text / Google Lens).
 2. **Paste Text:** Copy text from the Costco app/email receipt and tap **Parse Text**. Use **Load Sample Receipt** anytime to try it out safely.
@@ -97,7 +99,8 @@ Manual entry and **Bulk Import (Text or CSV)** remain available as optional back
   - Date bought, warehouse, and any **`Limit N`** cap badge
   - Price paid → current sale / promo price (**Save $X.XX**, calculated with exact Decimal/cents arithmetic)
   - Days left badge (turns **red** when inside your *Expiring Soon* threshold)
-- At the returns desk, tap **✓ Mark Adjusted**, confirm the actual refund received, and it moves to **History** and adds to your **Lifetime saved** total.
+  - A **How to claim** hint tailored to whether the purchase was in-warehouse or on Costco.com
+- At the returns desk, tap **✓ Mark Adjusted**, confirm the actual refund received, and it moves to **History** and adds to your **Lifetime saved** total (along with local **Spending & Savings Overview** stats for 30-day spend, 90-day spend, 6-month trends, savings rate, and top claimed items).
 - Tap **Dismiss** to skip an item (you can always **Reopen** it later from **History**).
 - **Upcoming Sales** lists promos starting soon while you are still inside the 30-day window.
 
@@ -115,7 +118,7 @@ Manual entry and **Bulk Import (Text or CSV)** remain available as optional back
 - **Using it away from home (Tailscale, no DDNS needed):** Avoid router port forwarding and DDNS. Install the free **Tailscale** app on the host running Costco Adjust and on your phone or iPad, sign in to the same account, and open `http://<host-tailscale-name>:8088` (or use `tailscale serve` for tailnet-only HTTPS). Everything stays encrypted and private to your own devices.
 - **No Costco credentials stored:** Your Costco username and password are never entered or saved in the app.
 - **Database & CSV Backup:** Use **Settings > Download Database Backup** (`GET /api/backup/db`) for a safe live SQLite snapshot of your receipts, deals, history, and settings (excludes raw images in `data/uploads/`). Use **History → Export CSV** for a spreadsheet export (protected against spreadsheet formula injection).
-- **Editing saved entries:** On `/receipts`, you can tap **Edit Receipt** (`PUT /api/receipts/{id}`) to fix a misread date, warehouse, channel, receipt #, or notes (expiration dates update automatically), tap **+ Add Item** (`POST /api/receipts/{id}/items`) to add a missed item, or tap **Edit** on any item row to update or **Delete Item** (`DELETE /api/receipt-items/{id}`). On `/deals`, tap **Edit** (`PUT /api/deals/{id}`) to adjust a saved deal in place. Subtotals and adjustment matches recompute automatically.
+- **Editing saved entries:** On `/receipts`, you can tap **Edit Receipt** (`PUT /api/receipts/{id}`) to fix a misread date, warehouse, channel, receipt #, or notes (expiration dates update automatically), tap **+ Add Item** (`POST /api/receipts/{id}/items`) to add a missed item, or tap **Edit** on any item row to update or **Delete Item** (`DELETE /api/receipt-items/{id}`). On `/deals`, tap **Edit** (`PUT /api/deals/{id}`) to adjust a saved deal in place, including fixing an OCR or preview-scan **Item #** typo on exact-item deals (keyword `Varies` deals stay untouched). Subtotals and adjustment matches recompute automatically.
 
 ---
 
@@ -133,14 +136,14 @@ Manual entry and **Bulk Import (Text or CSV)** remain available as optional back
 ### Alerts (ntfy & Home Assistant)
 - **ntfy:** Enter your ntfy server URL (e.g., `https://ntfy.sh`) and a private topic name.
 - **Webhook (Home Assistant / custom):** Enter your webhook endpoint URL and tap **Send Test Alert**.
-- Alerts bundle eligible and expiring items together instead of spamming one ping per item, send a one-time `sync_degraded` alert if an automated deal feed stops responding, **and** push silent `summary_update` snapshots after syncs, receipt saves, and check-offs so a Home Assistant **Digital Coupons** dashboard stays live without extra phone alerts. See `docs/home-assistant.md` for setup details.
+- Alerts bundle eligible and expiring items together instead of spamming one ping per item, send a one-time `sync_degraded` alert if an automated deal feed stops responding, **and** push silent `summary_update` snapshots after syncs, receipt saves, and check-offs so a Home Assistant **Digital Coupons** dashboard stays live without extra phone alerts (filter on `trigger.json.event` as shown in `docs/home-assistant.md`, or turn off **Send silent `summary_update` webhooks** in Settings / `SEND_SUMMARY_WEBHOOKS=false`). See `docs/home-assistant.md` for setup details.
 
 ### Key Environment Variables (`.env`)
 - `HOST`, `PORT` (`8088`), `DATA_DIR` (`./data`), `TIMEZONE` (`America/Denver`)
 - `ADJUSTMENT_WINDOW_DAYS`, `MIN_SAVINGS_AMOUNT`, `EXPIRING_SOON_DAYS`, `RAW_FILE_RETENTION_DAYS`
 - `VISION_PROVIDER` (`none` / `gemini` / `openai`), `VISION_API_KEY`, `VISION_MODEL`
 - `APP_PASSWORD`, `API_KEY`
-- `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN`, `WEBHOOK_URL`, `WEBHOOK_TOKEN`
+- `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN`, `WEBHOOK_URL`, `WEBHOOK_TOKEN`, `SEND_SUMMARY_WEBHOOKS` (`true`)
 - `SYNC_INTERVAL_MINUTES` (`360`; `0` disables background loop), `ENABLE_COUPON_FEED_SYNC`, `COUPON_FEED_URLS`
 - `CHECK_FOR_UPDATES` (`true`; read-only daily check against GitHub Releases, never downloads or runs code)
 
@@ -192,6 +195,14 @@ If you specifically want Docker containers to update automatically, you can opt 
 ---
 
 ## 9. Change Log
+
+### `0.3.9` - 2027-01-01
+- **Multi-file receipt upload queue:** Added `multiple` file selection on `/receipts` so you can pick several screenshots, photos, PDFs, or `.txt` files at once and review them sequentially in a **Receipt 1 of N** queue with **Save & Next** and **Skip & Next** buttons (single-file and bulk JSON flows remain unchanged).
+- **Better PDF receipt extraction:** Switched `extract_text_from_pdf()` to run `pdftotext -layout` before `pypdf` to preserve column alignment, and added an optional `pdftoppm` + Tesseract OCR fallback (up to 5 pages) for scanned image-only PDFs.
+- **Edit `item_number` on `/deals`:** Added an **Item #** field inside Edit Deal (`PUT /api/deals/{id}`) so you can fix OCR or early coupon-preview typos (such as `1722303` -> `1723203`) directly in the UI without deleting and re-adding the deal. Keyword `Varies` deals remain protected.
+- **Home Assistant webhook filter & toggle:** Added the missing `condition:` block on `trigger.json.event` in `docs/home-assistant.md` so silent `summary_update` payloads do not fire phone alerts, plus a **Send silent `summary_update` webhooks** toggle in Settings (`SEND_SUMMARY_WEBHOOKS=true` by default).
+- **Local spending & savings analytics on `/history`:** Added 100% local SQLite stats showing 30-day spend, 90-day spend, total saved (checkout TPD + claimed adjustments), effective savings rate, a 6-month bar breakdown, and top claimed items.
+- **Contextual "How to Claim" hints:** Added concise warehouse vs Costco.com claim instructions on eligible adjustment cards.
 
 ### `0.3.8` — 2026-12-29
 - **Full saved-receipt editing:** Added **Edit Receipt** (`PUT /api/receipts/{id}`, recomputing item `expires_on` when the purchase date changes), **+ Add Item** (`POST /api/receipts/{id}/items`), and **Delete Item** (`DELETE /api/receipt-items/{id}`) on `/receipts`, automatically recomputing subtotals and deal matches.

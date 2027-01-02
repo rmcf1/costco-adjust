@@ -31,6 +31,7 @@ def get_prefs(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
         "ntfy_url": raw.get("ntfy_url", settings.ntfy_url),
         "ntfy_topic": raw.get("ntfy_topic", settings.ntfy_topic),
         "webhook_url": raw.get("webhook_url", settings.webhook_url),
+        "send_summary_webhooks": raw.get("send_summary_webhooks", "true" if settings.send_summary_webhooks else "false").lower() == "true",
         "enable_coupon_feed_sync": raw.get("enable_coupon_feed_sync", "true").lower() == "true",
         "check_for_updates": raw.get("check_for_updates", "true" if settings.check_for_updates else "false").lower() == "true",
     }
@@ -656,8 +657,12 @@ def update_price_observation(
 
     promo_price = None if payload.promo_type != "fixed_price" else round(float(payload.promo_price), 2)
     discount_amount = None if payload.promo_type != "amount_off" else round(float(payload.discount_amount), 2)
+    final_item_number = existing["item_number"]
+    if existing["match_mode"] != "keyword" and existing["item_number"] != "VAR" and getattr(payload, "item_number", None):
+        final_item_number = normalize_item_number(payload.item_number)
+
     new_key = make_deal_dedup_key(
-        existing["item_number"],
+        final_item_number,
         existing["source"],
         payload.warehouse_code,
         payload.promo_type,
@@ -677,7 +682,8 @@ def update_price_observation(
     conn.execute(
         """
         UPDATE price_observations
-        SET item_name = ?,
+        SET item_number = ?,
+            item_name = ?,
             warehouse_code = ?,
             promo_type = ?,
             promo_price = ?,
@@ -690,6 +696,7 @@ def update_price_observation(
         WHERE id = ?
         """,
         (
+            final_item_number,
             payload.item_name.strip()[:200],
             payload.warehouse_code,
             payload.promo_type,
@@ -901,6 +908,140 @@ def get_dashboard_summary(conn: sqlite3.Connection, today: date, expiring_soon_d
         "receipt_count": receipt_count,
         "active_items_count": active_items_count,
         "deals_count": deals_count,
+    }
+
+
+def _month_shift(year: int, month: int, delta: int) -> tuple[int, int]:
+    total = year * 12 + (month - 1) + delta
+    return total // 12, (total % 12) + 1
+
+
+def get_spending_analytics(conn: sqlite3.Connection, today: date) -> dict[str, Any]:
+    """Compute 100% local SQLite spending and savings analytics for /history."""
+    since_30 = (today - timedelta(days=29)).isoformat()
+    since_90 = (today - timedelta(days=89)).isoformat()
+
+    totals = conn.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN r.purchase_date >= ? THEN ri.net_unit_price * ri.qty ELSE 0 END), 0.0) AS spend_30d,
+            COALESCE(SUM(CASE WHEN r.purchase_date >= ? THEN ri.net_unit_price * ri.qty ELSE 0 END), 0.0) AS spend_90d,
+            COALESCE(SUM(ri.net_unit_price * ri.qty), 0.0) AS spend_total,
+            COALESCE(SUM(ri.instant_savings_applied * ri.qty), 0.0) AS total_tpd
+        FROM receipt_items ri
+        JOIN receipts r ON r.id = ri.receipt_id
+        """,
+        (since_30, since_90),
+    ).fetchone()
+
+    spend_30d = round(float(totals["spend_30d"]), 2)
+    spend_90d = round(float(totals["spend_90d"]), 2)
+    spend_total = round(float(totals["spend_total"]), 2)
+    total_tpd = round(float(totals["total_tpd"]), 2)
+
+    claimed_row = conn.execute(
+        "SELECT COALESCE(SUM(COALESCE(actual_refund, total_savings)), 0.0) AS total_claimed FROM adjustments WHERE status = 'adjusted'"
+    ).fetchone()
+    total_claimed = round(float(claimed_row["total_claimed"]), 2)
+    total_saved = round(total_tpd + total_claimed, 2)
+    gross_spend = spend_total + total_tpd
+    savings_rate_pct = round((total_saved / gross_spend) * 100.0, 1) if gross_spend > 0 else 0.0
+
+    # Last 6 calendar months (oldest to newest)
+    month_keys = [
+        f"{y:04d}-{m:02d}"
+        for y, m in (_month_shift(today.year, today.month, offset) for offset in range(-5, 1))
+    ]
+    monthly_map: dict[str, dict[str, Any]] = {
+        mk: {"month": mk, "spend": 0.0, "tpd": 0.0, "claimed": 0.0, "saved": 0.0}
+        for mk in month_keys
+    }
+    first_month = month_keys[0]
+
+    for row in conn.execute(
+        """
+        SELECT
+            substr(r.purchase_date, 1, 7) AS ym,
+            COALESCE(SUM(ri.net_unit_price * ri.qty), 0.0) AS spend,
+            COALESCE(SUM(ri.instant_savings_applied * ri.qty), 0.0) AS tpd
+        FROM receipt_items ri
+        JOIN receipts r ON r.id = ri.receipt_id
+        WHERE substr(r.purchase_date, 1, 7) >= ?
+        GROUP BY ym
+        """,
+        (first_month,),
+    ).fetchall():
+        entry = monthly_map.get(row["ym"])
+        if entry is not None:
+            entry["spend"] = round(float(row["spend"]), 2)
+            entry["tpd"] = round(float(row["tpd"]), 2)
+
+    for row in conn.execute(
+        """
+        SELECT
+            substr(COALESCE(a.adjusted_at, r.purchase_date), 1, 7) AS ym,
+            COALESCE(SUM(COALESCE(a.actual_refund, a.total_savings)), 0.0) AS claimed
+        FROM adjustments a
+        JOIN receipt_items ri ON ri.id = a.receipt_item_id
+        JOIN receipts r ON r.id = ri.receipt_id
+        WHERE a.status = 'adjusted'
+          AND substr(COALESCE(a.adjusted_at, r.purchase_date), 1, 7) >= ?
+        GROUP BY ym
+        """,
+        (first_month,),
+    ).fetchall():
+        entry = monthly_map.get(row["ym"])
+        if entry is not None:
+            entry["claimed"] = round(float(row["claimed"]), 2)
+
+    monthly: list[dict[str, Any]] = []
+    max_spend = 0.0
+    for mk in month_keys:
+        entry = monthly_map[mk]
+        entry["saved"] = round(entry["tpd"] + entry["claimed"], 2)
+        if entry["spend"] > max_spend:
+            max_spend = entry["spend"]
+        monthly.append(entry)
+    for entry in monthly:
+        entry["bar_pct"] = round((entry["spend"] / max_spend) * 100.0, 1) if max_spend > 0 else 0.0
+
+    top_rows = conn.execute(
+        """
+        SELECT
+            ri.item_number,
+            COALESCE(NULLIF(ri.clean_name, ''), NULLIF(po.item_name, ''), 'Item ' || ri.item_number) AS display_name,
+            COUNT(*) AS count,
+            COALESCE(SUM(COALESCE(a.actual_refund, a.total_savings)), 0.0) AS saved
+        FROM adjustments a
+        JOIN receipt_items ri ON ri.id = a.receipt_item_id
+        JOIN price_observations po ON po.id = a.observation_id
+        WHERE a.status = 'adjusted'
+        GROUP BY ri.item_number, display_name
+        ORDER BY saved DESC
+        LIMIT 5
+        """
+    ).fetchall()
+    top_saved = [
+        {
+            "item_number": r["item_number"],
+            "display_name": r["display_name"],
+            "count": int(r["count"]),
+            "saved": round(float(r["saved"]), 2),
+        }
+        for r in top_rows
+    ]
+
+    return {
+        "spend_30d": spend_30d,
+        "spend_90d": spend_90d,
+        "spend_total": spend_total,
+        "total_tpd": total_tpd,
+        "total_claimed": total_claimed,
+        "total_saved": total_saved,
+        "savings_rate_pct": savings_rate_pct,
+        "monthly": monthly,
+        "top_saved": top_saved,
+        "has_activity": spend_total > 0 or total_saved > 0,
     }
 
 

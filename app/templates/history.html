@@ -13,6 +13,69 @@
   </div>
 </section>
 
+{% if analytics and analytics.has_activity %}
+<section class="panel mt-md">
+  <h2>Spending &amp; Savings Overview</h2>
+  <div class="analytics-grid mt-sm">
+    <div class="stat-box analytics-box">
+      <span class="stat-val">${{ "%.2f"|format(analytics.spend_30d) }}</span>
+      <span class="stat-lbl">Spent (last 30 days)</span>
+    </div>
+    <div class="stat-box analytics-box">
+      <span class="stat-val">${{ "%.2f"|format(analytics.spend_90d) }}</span>
+      <span class="stat-lbl">Spent (last 90 days)</span>
+    </div>
+    <div class="stat-box analytics-box">
+      <span class="stat-val text-green">${{ "%.2f"|format(analytics.total_saved) }}</span>
+      <span class="stat-lbl">Total saved (TPD + claimed)</span>
+    </div>
+    <div class="stat-box analytics-box">
+      <span class="stat-val text-green">{{ "%.1f"|format(analytics.savings_rate_pct) }}%</span>
+      <span class="stat-lbl">Effective savings rate</span>
+    </div>
+  </div>
+
+  <div class="mt-md">
+    <h3>Last 6 Months</h3>
+    <div class="monthly-bars mt-xs">
+      {% for m in analytics.monthly %}
+      <div class="monthly-row">
+        <span class="monthly-label">{{ m.month }}</span>
+        <div class="monthly-track" aria-hidden="true">
+          <div class="monthly-fill" style="width: {{ m.bar_pct }}%;"></div>
+        </div>
+        <span class="monthly-values">
+          ${{ "%.2f"|format(m.spend) }}
+          {% if m.saved > 0 %}<span class="text-green">· saved ${{ "%.2f"|format(m.saved) }}</span>{% endif %}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if analytics.top_saved %}
+  <div class="mt-md">
+    <h3>Top Claimed Items</h3>
+    <div class="table-wrap mt-xs">
+      <table>
+        <thead><tr><th>Item #</th><th>Item</th><th>Claims</th><th>Refunded</th></tr></thead>
+        <tbody>
+          {% for t in analytics.top_saved %}
+          <tr>
+            <td>#{{ t.item_number }}</td>
+            <td>{{ t.display_name }}</td>
+            <td class="small">{{ t.count }}</td>
+            <td><strong class="text-green">${{ "%.2f"|format(t.saved) }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="panel mt-md">
   <h2>Completed Adjustments ({{ adjusted|length }})</h2>
   {% if adjusted %}

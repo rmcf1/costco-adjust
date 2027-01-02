@@ -176,6 +176,54 @@ SUBTOTAL                           126.95`;
   let pendingBulkJsonFile = null;
   let pendingBulkData = null;
 
+  let uploadQueue = [];
+  let queueIndex = 0;
+  let queueSaved = 0;
+  let queueSkipped = 0;
+  let queueMatches = 0;
+
+  function resetQueue() {
+    uploadQueue = [];
+    queueIndex = 0;
+    queueSaved = 0;
+    queueSkipped = 0;
+    queueMatches = 0;
+    const bar = document.getElementById("review-queue-bar");
+    if (bar) bar.hidden = true;
+    const saveBtn = document.getElementById("save-receipt-btn");
+    if (saveBtn) saveBtn.textContent = "Save Receipt & Check Deals";
+  }
+
+  function showCurrentQueueItem() {
+    const revSec = document.getElementById("review-section");
+    if (queueIndex >= uploadQueue.length) {
+      const saved = queueSaved;
+      const skipped = queueSkipped;
+      const matches = queueMatches;
+      resetQueue();
+      if (revSec) revSec.hidden = true;
+      const parts = [`Done! Saved ${saved}`];
+      if (skipped > 0) parts.push(`skipped ${skipped}`);
+      if (matches > 0) parts.push(`${matches} new match(es)`);
+      showToast(parts.join(", "));
+      if (saved > 0) setTimeout(() => window.location.reload(), 900);
+      return;
+    }
+    const entry = uploadQueue[queueIndex];
+    openReview(entry.parsed);
+    const bar = document.getElementById("review-queue-bar");
+    const txt = document.getElementById("review-queue-text");
+    if (bar && txt) {
+      const label = entry.filename ? ` (${entry.filename})` : "";
+      txt.textContent = `Receipt ${queueIndex + 1} of ${uploadQueue.length}${label}`;
+      bar.hidden = false;
+    }
+    const saveBtn = document.getElementById("save-receipt-btn");
+    if (saveBtn) {
+      saveBtn.textContent = queueIndex < uploadQueue.length - 1 ? "Save & Next" : "Save Receipt & Finish";
+    }
+  }
+
   function computeBulkNewCount(parsed) {
     if (!parsed) return 0;
     const allowDup = Boolean(document.getElementById("bulk-allow-dup")?.checked);
@@ -312,6 +360,7 @@ SUBTOTAL                           126.95`;
         if (ta) ta.value = SAMPLE_RECEIPT;
         showToast("Sample receipt loaded — tap Parse Text");
       } else if (action === "open-blank-receipt") {
+        resetQueue();
         openReview({
           source: "manual",
           purchase_date: new Date().toISOString().slice(0, 10),
@@ -319,9 +368,21 @@ SUBTOTAL                           126.95`;
           items: [{}],
           warnings: [],
         });
+      } else if (action === "skip-queue-item") {
+        if (uploadQueue.length > 0) {
+          queueSkipped += 1;
+          queueIndex += 1;
+          showCurrentQueueItem();
+        }
       } else if (action === "close-review") {
+        const savedBeforeClose = queueSaved;
+        resetQueue();
         const sec = document.getElementById("review-section");
         if (sec) sec.hidden = true;
+        if (savedBeforeClose > 0) {
+          showToast(`Saved ${savedBeforeClose} receipt(s) before closing`);
+          setTimeout(() => window.location.reload(), 700);
+        }
       } else if (action === "close-bulk-review") {
         const sec = document.getElementById("bulk-json-section");
         if (sec) sec.hidden = true;
@@ -433,9 +494,18 @@ SUBTOTAL                           126.95`;
       } else if (action === "edit-deal") {
         const sec = document.getElementById("edit-deal-section");
         if (!sec) return;
+        const itemNum = btn.getAttribute("data-item") || "";
+        const matchMode = btn.getAttribute("data-match-mode") || "exact";
+        const isKeyword = matchMode === "keyword" || itemNum === "VAR";
         document.getElementById("edit-deal-id").value = btn.getAttribute("data-id") || "";
         const itemLabel = document.getElementById("edit-deal-item-label");
-        if (itemLabel) itemLabel.textContent = btn.getAttribute("data-item") || "";
+        if (itemLabel) itemLabel.textContent = isKeyword ? "Varies (keyword)" : itemNum;
+        const itemNumEl = document.getElementById("edit-deal-item-number");
+        if (itemNumEl) {
+          itemNumEl.value = isKeyword ? "" : itemNum;
+          itemNumEl.disabled = isKeyword;
+          itemNumEl.placeholder = isKeyword ? "Varies (keyword match)" : "e.g. 1723203";
+        }
         document.getElementById("edit-deal-name").value = btn.getAttribute("data-name") || "";
         document.getElementById("edit-deal-warehouse").value = btn.getAttribute("data-warehouse") || "";
         document.getElementById("edit-deal-promo-type").value = btn.getAttribute("data-promo-type") || "amount_off";
@@ -487,10 +557,16 @@ SUBTOTAL                           126.95`;
   const fileLabelEl = document.getElementById("upload-file-label");
   if (fileInputEl && fileLabelEl) {
     fileInputEl.addEventListener("change", () => {
-      fileLabelEl.textContent =
-        fileInputEl.files && fileInputEl.files.length
-          ? `Selected: ${fileInputEl.files[0].name}`
-          : "Tap to choose screenshot, photo, PDF, or JSON";
+      const files = fileInputEl.files;
+      if (!files || !files.length) {
+        fileLabelEl.textContent = "Tap to choose screenshot(s), photo(s), PDF(s), or JSON";
+      } else if (files.length === 1) {
+        fileLabelEl.textContent = `Selected: ${files[0].name}`;
+      } else {
+        const names = Array.from(files).slice(0, 3).map((f) => f.name).join(", ");
+        const extra = files.length > 3 ? ` + ${files.length - 3} more` : "";
+        fileLabelEl.textContent = `Selected ${files.length} files: ${names}${extra}`;
+      }
     });
   }
 
@@ -505,27 +581,70 @@ SUBTOTAL                           126.95`;
       e.preventDefault();
       const input = document.getElementById("receipt-file-input");
       if (!input.files || !input.files.length) {
-        showToast("Choose a file first.", true);
+        showToast("Choose at least one file first.", true);
         return;
       }
-      const fileObj = input.files[0];
-      const fd = new FormData();
-      fd.append("file", fileObj);
-      try {
-        showToast("Parsing receipt…");
-        const parsed = await apiJson("/api/receipts/parse-upload", { method: "POST", body: fd });
-        if (parsed.bulk) {
-          openBulkReview(parsed, fileObj);
-          showToast(`Found ${parsed.receipt_count} receipts (${parsed.new_count} new)`);
-        } else {
-          const bulkSec = document.getElementById("bulk-json-section");
-          if (bulkSec) bulkSec.hidden = true;
-          openReview(parsed);
-          showToast(`Found ${parsed.items.length} item(s) — please review`);
+      const files = Array.from(input.files);
+      if (files.length === 1) {
+        resetQueue();
+        const fileObj = files[0];
+        const fd = new FormData();
+        fd.append("file", fileObj);
+        try {
+          showToast("Parsing receipt…");
+          const parsed = await apiJson("/api/receipts/parse-upload", { method: "POST", body: fd });
+          if (parsed.bulk) {
+            openBulkReview(parsed, fileObj);
+            showToast(`Found ${parsed.receipt_count} receipts (${parsed.new_count} new)`);
+          } else {
+            const bulkSec = document.getElementById("bulk-json-section");
+            if (bulkSec) bulkSec.hidden = true;
+            openReview(parsed);
+            showToast(`Found ${parsed.items.length} item(s) - please review`);
+          }
+        } catch (err) {
+          showToast(err.message, true);
         }
-      } catch (err) {
-        showToast(err.message, true);
+        return;
       }
+
+      // Multi-file sequential parsing into review queue
+      const bulkSec = document.getElementById("bulk-json-section");
+      if (bulkSec) bulkSec.hidden = true;
+      const queued = [];
+      let failed = 0;
+      let bulkSkipped = 0;
+      for (let i = 0; i < files.length; i += 1) {
+        const fileObj = files[i];
+        showToast(`Parsing ${i + 1} of ${files.length}: ${fileObj.name}`);
+        const fd = new FormData();
+        fd.append("file", fileObj);
+        try {
+          const parsed = await apiJson("/api/receipts/parse-upload", { method: "POST", body: fd });
+          if (parsed.bulk) {
+            bulkSkipped += 1;
+            continue;
+          }
+          queued.push({ filename: fileObj.name, parsed });
+        } catch (_) {
+          failed += 1;
+        }
+      }
+      if (!queued.length) {
+        const msg = bulkSkipped > 0
+          ? "Bulk JSON files must be uploaded one at a time."
+          : "Could not parse any of the selected files.";
+        showToast(msg, true);
+        return;
+      }
+      resetQueue();
+      uploadQueue = queued;
+      queueSkipped = failed + bulkSkipped;
+      showCurrentQueueItem();
+      const notes = [`Loaded ${queued.length} receipt(s)`];
+      if (failed > 0) notes.push(`${failed} failed`);
+      if (bulkSkipped > 0) notes.push(`${bulkSkipped} bulk JSON skipped`);
+      showToast(notes.join(", "));
     });
   }
 
@@ -540,6 +659,7 @@ SUBTOTAL                           126.95`;
         return;
       }
       try {
+        resetQueue();
         const parsed = await apiJson("/api/receipts/parse-text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -593,12 +713,19 @@ SUBTOTAL                           126.95`;
           body: JSON.stringify(payload),
         });
         const createdMatches = (res.matcher && res.matcher.created) || 0;
-        showToast(
-          createdMatches > 0
-            ? `Saved! Found ${createdMatches} price adjustment(s)`
-            : "Receipt saved!"
-        );
-        setTimeout(() => window.location.reload(), 700);
+        if (uploadQueue.length > 0) {
+          queueSaved += 1;
+          queueMatches += createdMatches;
+          queueIndex += 1;
+          showCurrentQueueItem();
+        } else {
+          showToast(
+            createdMatches > 0
+              ? `Saved! Found ${createdMatches} price adjustment(s)`
+              : "Receipt saved!"
+          );
+          setTimeout(() => window.location.reload(), 700);
+        }
       } catch (err) {
         showToast(err.message, true);
       }
@@ -717,6 +844,7 @@ SUBTOTAL                           126.95`;
             ntfy_url: document.getElementById("set-ntfy-url").value.trim(),
             ntfy_topic: document.getElementById("set-ntfy-topic").value.trim(),
             webhook_url: document.getElementById("set-webhook-url").value.trim(),
+            send_summary_webhooks: document.getElementById("set-summary-webhooks").checked,
             enable_coupon_feed_sync: document.getElementById("set-feed-sync").checked,
             check_for_updates: document.getElementById("set-check-updates").checked,
           }),
@@ -796,20 +924,25 @@ SUBTOTAL                           126.95`;
       const promoType = document.getElementById("edit-deal-promo-type").value;
       const amt = parseFloat(document.getElementById("edit-deal-amount").value);
       const limitVal = document.getElementById("edit-deal-limit").value.trim();
+      const itemNumEl = document.getElementById("edit-deal-item-number");
+      const dealBody = {
+        item_name: document.getElementById("edit-deal-name").value.trim(),
+        warehouse_code: document.getElementById("edit-deal-warehouse").value || null,
+        promo_type: promoType,
+        promo_price: promoType === "fixed_price" ? amt : null,
+        discount_amount: promoType === "amount_off" ? amt : null,
+        promo_start: document.getElementById("edit-deal-start").value,
+        promo_end: document.getElementById("edit-deal-end").value || null,
+        quantity_limit: limitVal ? parseInt(limitVal, 10) : null,
+      };
+      if (itemNumEl && !itemNumEl.disabled && itemNumEl.value.trim()) {
+        dealBody.item_number = itemNumEl.value.trim();
+      }
       try {
         const res = await apiJson(`/api/deals/${id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            item_name: document.getElementById("edit-deal-name").value.trim(),
-            warehouse_code: document.getElementById("edit-deal-warehouse").value || null,
-            promo_type: promoType,
-            promo_price: promoType === "fixed_price" ? amt : null,
-            discount_amount: promoType === "amount_off" ? amt : null,
-            promo_start: document.getElementById("edit-deal-start").value,
-            promo_end: document.getElementById("edit-deal-end").value || null,
-            quantity_limit: limitVal ? parseInt(limitVal, 10) : null,
-          }),
+          body: JSON.stringify(dealBody),
         });
         const hits = (res.matcher && res.matcher.created) || 0;
         showToast(hits > 0 ? `Deal updated! ${hits} new match(es)` : "Deal updated!");

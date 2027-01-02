@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     ntfy_token: str = ""
     webhook_url: str = ""
     webhook_token: str = ""
+    send_summary_webhooks: bool = True
 
     # Scheduler
     sync_interval_minutes: int = Field(default=360, ge=0, le=10080)

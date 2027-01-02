@@ -16,13 +16,13 @@
 
   <div id="upload-panel" class="input-tab-panel">
     <form id="upload-receipt-form" class="upload-zone">
-      <input type="file" id="receipt-file-input" name="file" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.json,image/*" />
+      <input type="file" id="receipt-file-input" name="file" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.json,image/*" multiple />
       <label for="receipt-file-input" class="upload-label">
         <span class="upload-icon">📷</span>
-        <strong id="upload-file-label">Tap to choose screenshot, photo, PDF, or JSON</strong>
-        <span class="muted small">Max 15 MB · Retention: {% if prefs.raw_file_retention_days == 0 %}delete after save{% elif prefs.raw_file_retention_days < 0 %}keep forever{% else %}{{ prefs.raw_file_retention_days }} days{% endif %}</span>
+        <strong id="upload-file-label">Tap to choose screenshot(s), photo(s), PDF(s), or JSON</strong>
+        <span class="muted small">Pick one or more files (max 15 MB each) · Retention: {% if prefs.raw_file_retention_days == 0 %}delete after save{% elif prefs.raw_file_retention_days < 0 %}keep forever{% else %}{{ prefs.raw_file_retention_days }} days{% endif %}</span>
       </label>
-      <button type="submit" class="btn btn-primary mt-sm">Parse Uploaded File</button>
+      <button type="submit" class="btn btn-primary mt-sm">Parse Uploaded File(s)</button>
     </form>
     {% if not ocr.tesseract_available and not ocr.vision_enabled %}
     <p class="hint mt-sm">
@@ -49,6 +49,10 @@
 </section>
 
 <section id="review-section" class="panel" hidden>
+  <div id="review-queue-bar" class="queue-bar" hidden>
+    <strong id="review-queue-text">Receipt 1 of 1</strong>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="skip-queue-item">Skip &amp; Next</button>
+  </div>
   <div class="section-head">
     <h2>Review & Confirm Receipt</h2>
     <button type="button" class="btn btn-ghost btn-sm" data-action="close-review">Cancel</button>
@@ -118,7 +122,7 @@
     <div id="review-items-container" class="review-items"></div>
 
     <div class="form-row mt-md">
-      <button type="submit" class="btn btn-success">Save Receipt & Check Deals</button>
+      <button type="submit" id="save-receipt-btn" class="btn btn-success">Save Receipt &amp; Check Deals</button>
     </div>
   </form>
 </section>

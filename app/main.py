@@ -50,6 +50,7 @@ from app.repositories import (
     find_duplicate_receipt,
     get_dashboard_summary,
     get_prefs,
+    get_spending_analytics,
     list_adjustments,
     list_notifications,
     list_price_observations,
@@ -275,6 +276,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             dismissed = list_adjustments(conn, ["dismissed"], today, dedupe_best_per_item=False)
             expired = list_adjustments(conn, ["expired"], today, dedupe_best_per_item=False)
             summary = get_dashboard_summary(conn, today, int(prefs["expiring_soon_days"]))
+            analytics = get_spending_analytics(conn, today)
         ctx = {
             "request": request,
             "active_tab": "history",
@@ -282,6 +284,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "today": today.isoformat(),
             "summary": summary,
+            "analytics": analytics,
             "prefs": prefs,
             "adjusted": adjusted,
             "dismissed": dismissed,

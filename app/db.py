@@ -230,6 +230,7 @@ def init_db(settings: Settings) -> Path:
             "ntfy_url": settings.ntfy_url,
             "ntfy_topic": settings.ntfy_topic,
             "webhook_url": settings.webhook_url,
+            "send_summary_webhooks": "true" if settings.send_summary_webhooks else "false",
             "enable_coupon_feed_sync": "true" if settings.enable_coupon_feed_sync else "false",
             "check_for_updates": "true" if settings.check_for_updates else "false",
         }

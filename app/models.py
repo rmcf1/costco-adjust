@@ -133,6 +133,7 @@ class ReceiptItemUpdateRequest(BaseModel):
 
 
 class DealUpdateRequest(BaseModel):
+    item_number: str | None = Field(default=None, max_length=20)
     item_name: str = Field(default="", max_length=240)
     warehouse_code: str | None = Field(default=None, max_length=20)
     promo_type: Literal["fixed_price", "amount_off"] = "amount_off"
@@ -141,6 +142,19 @@ class DealUpdateRequest(BaseModel):
     promo_start: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     promo_end: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     quantity_limit: int | None = Field(default=None, ge=1, le=500)
+
+    @field_validator("item_number")
+    @classmethod
+    def check_item_number(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        if not s:
+            return None
+        digits = normalize_item_number(s)
+        if len(digits) < 4 or len(digits) > 12:
+            raise ValueError("Item number must contain 4 to 12 digits.")
+        return digits
 
     @field_validator("warehouse_code")
     @classmethod
@@ -159,5 +173,6 @@ class SettingsUpdateRequest(BaseModel):
     ntfy_url: str = Field(default="", max_length=300)
     ntfy_topic: str = Field(default="", max_length=120)
     webhook_url: str = Field(default="", max_length=500)
+    send_summary_webhooks: bool = True
     enable_coupon_feed_sync: bool = True
     check_for_updates: bool = True
